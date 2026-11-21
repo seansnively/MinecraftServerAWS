@@ -1,0 +1,17 @@
+# Minecraft server settings. Edit this file, then run `mc deploy`.
+# (Schedule, players and version can also be changed later without a deploy; see the operator guide.)
+
+serverName: friends          # lowercase letters, digits, hyphens
+size: medium                 # small | medium | large
+motd: "Friday night crew"    # message shown in the server list
+difficulty: normal           # peaceful | easy | normal | hard
+maxPlayers: 10
+
+players:                     # Minecraft Java usernames allowed to join (filled in at first deploy)
+  []
+ops:                         # players who can use admin commands (must also be in players)
+  []
+
+alerts:
+  # email: you@example.com   # budget + health alerts (set at first deploy)
+  monthlyBudgetUsd: 15

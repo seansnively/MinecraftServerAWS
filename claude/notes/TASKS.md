@@ -1,0 +1,205 @@
+# Minecraft Server on AWS: Master Task List
+
+Status key: `[ ]` todo · `[~]` in progress · `[x]` done · `[?]` blocked/needs decision
+
+Layout:
+- `src/CDK/`: TypeScript CDK app and construct, with Jest tests
+- `src/` (Java module, name TBD): backup/restore and update application code, with JUnit tests
+- `claude/notes/`: my working notes, research, and decisions
+- `claude/capabilities/`: Claude skills/capabilities for the non-technical operator
+
+---
+
+## Requirements (as given)
+1. Minecraft server runs on **ECS**.
+2. **Schedule**: human-readable, simple for a non-technical person. A few AWS CLI commands are OK.
+3. **Instance size** easily configurable.
+4. **Manual start/stop** controls.
+5. **Player allow list**: only listed players can join.
+6. **IP allow list** (nice to have) to reduce load and DDoS. Needs research. Idea: learn IPs on first connect.
+7. **Auto-update**: check for a new Minecraft version before each scheduled open.
+8. **Backups to S3** every 15 min, keep the last 4 and delete older ones. Back up before any update.
+9. **CloudFormation via TypeScript CDK**. Backup/recovery app code in **Java**.
+10. Unit tests required. No CI/CD; deployments are manual.
+11. Claude capabilities to help the operator (written later).
+12. Code reviewed in VS Code.
+
+## Findings so far
+- Repo is empty apart from the README and empty `src/CDK`, `claude/notes`, and `claude/capabilities` folders.
+- Toolchain: Node v26, CDK CLI 2.1149.0, Homebrew OpenJDK 27 at `/opt/homebrew/opt/openjdk`. That JDK is **not linked**: `java -version` fails on the system stub. Maven, Gradle and Docker are **not installed**.
+- Example repo (mw2000/mcserver-cdk) uses ECS on EC2 (c5.large), `itzg/minecraft-server:latest`, and a public API Gateway toggle Lambda. Gaps:
+  - No persistence: the world is lost on stop.
+  - The EC2 instance bills even when the server is "off".
+  - The API is unauthenticated.
+  - Port 25565 is open to the world.
+  - It uses Node 14 and has no logging.
+  - Takeaway: use it as a reference for the shape of the solution, not as a base.
+- Minecraft credentials: most likely **not needed**. The server checks players against Mojang/Microsoft in online mode, and the allow list uses usernames/UUIDs. To confirm in research.
+
+---
+
+## Phase 0: Environment setup
+- [x] 0.1 Install JDK 25 LTS (`brew install openjdk@25`) and set `JAVA_HOME`/`PATH` in `~/.zshrc`.
+- [x] 0.2 Choose the Java build tool (Gradle wrapper recommended, so nothing global needs installing). Target Java 25.
+- [x] 0.3 Docker: installed Colima + docker CLI + buildx (2026-11-21).
+- [ ] 0.4 Verify AWS access via the AWS MCP: account ID, region, `cdk bootstrap` status.
+- [x] 0.5 Scaffold `.gitignore` (node_modules, cdk.out, build/, .DS_Store).
+
+## Phase 1: Deep research ✅ done 2026-11-21. See `research.md`
+- [x] 1.1 **Server image**: evaluate `itzg/minecraft-server` (env vars for VERSION=LATEST, TYPE, MEMORY, ENABLE_WHITELIST/WHITELIST/ENFORCE_WHITELIST, OPS, RCON, ONLINE_MODE). Java vs Bedrock edition (ask the user). Vanilla vs Paper.
+- [x] 1.2 **Compute**: Fargate vs ECS-on-EC2.
+  - Cost per hour.
+  - Start-up time.
+  - Scale to zero (both the service and the instance when off).
+  - Spot.
+  - How the instance size maps to Fargate CPU/memory.
+- [x] 1.3 **Storage/persistence**: EFS live volume plus S3 snapshots, or S3-only restore on boot (cheaper, slower start). World consistency: RCON `save-off` / `save-all flush` / `save-on` around snapshots.
+- [x] 1.4 **Networking/addressing**:
+  - Fargate gets a new public IP each start. Options: Route 53 record updated on start (needs a domain), Elastic IP (EC2 only), or NLB (~$16+/mo).
+  - Decide how players find the server.
+- [x] 1.5 **IP allow list feasibility**:
+  - Security-group ingress per IP.
+  - Rules limits (60 per SG by default).
+  - Dynamic residential IPs.
+  - "Learn on first connect" flow: a log/connection-attempt watcher, or a self-service "register my IP" link.
+  - AWS Shield Standard / NACL options.
+  - Whether it's worth it vs whitelist + online mode.
+- [x] 1.6 **Schedule format**: a human-friendly config, e.g. YAML `Fri 6pm-11pm`, `timezone: America/Chicago`. Translate it to EventBridge Scheduler cron with timezone support. Decide where the config lives (CDK context file vs SSM Parameter, so it can change without a redeploy).
+- [x] 1.7 **Manual controls**: CLI scripts (`aws ecs update-service --desired-count`) vs Lambda + Function URL with IAM auth vs SSM document. Ideally simple for a non-technical person.
+- [x] 1.8 **Update flow**:
+  - How to detect a new version (Mojang version manifest).
+  - With `VERSION=LATEST`, does restarting = updating?
+  - Pre-update backup ordering.
+  - Rollback if the new version breaks the world.
+- [x] 1.9 **Backup service design (Java)**:
+  - Sidecar container in the task vs scheduled Lambda vs ECS scheduled task.
+  - RCON client library.
+  - Zip/tar format.
+  - S3 key scheme.
+  - Retention via code (keep 4) vs S3 lifecycle. Lifecycle can't count, so retention goes in code.
+  - Final backup on shutdown (SIGTERM, ECS stopTimeout up to 120s).
+- [x] 1.10 **Idle auto-shutdown** (optional): stop when 0 players for N minutes, to save cost.
+- [x] 1.11 **Security**:
+  - Least-privilege IAM.
+  - RCON password in Secrets Manager and never exposed publicly.
+  - Who can start/stop.
+- [x] 1.12 **Cost estimate** for a typical schedule (e.g. 20 hrs/week).
+- [~] 1.13 Write findings and decisions to `claude/notes/research.md` and `claude/notes/decisions.md` (ADR style), then review them with the user.
+
+## Phase 2: Design ✅ approved 2026-11-21 (`design.md`)
+- [x] 2.1 Architecture diagram plus a component list.
+- [x] 2.2 Construct API (props): `schedule`, `size`, `allowedPlayers`, `allowedIps`, `ops`, `minecraftVersion`, `backup: { intervalMinutes, retain }`, `domain?`.
+- [x] 2.3 Stack split: e.g. persistent `DataStack` (S3, EFS, retain policies) vs `ServerStack` (ECS, schedules), so world data survives stack deletion.
+- [x] 2.4 Operator config file format (single file the non-technical person edits) plus validation rules.
+- [x] 2.5 Review the design with the user before building.
+
+## Phase 3: CDK development (`src/CDK`)
+- [x] 3.1 `cdk init` TypeScript app; ESLint/Prettier; Jest.
+- [~] 3.2 Construct `MinecraftServer` (L3) in `lib/`, with the app in `bin/`.
+- [ ] 3.3 VPC (public subnets only, no NAT, to save cost).
+- [ ] 3.4 S3 backup bucket (encrypted, versioning decision, block public access, RETAIN).
+- [ ] 3.5 Persistent volume (EFS, if chosen) with access point and RETAIN.
+- [ ] 3.6 ECS cluster, task definition (server container + backup sidecar), service at desiredCount 0 by default, logs to CloudWatch.
+- [ ] 3.7 Configurable size → CPU/memory plus the JVM `MEMORY` env var.
+- [ ] 3.8 Security group: 25565 open to the world, or to allow-listed IPs; RCON never public.
+- [ ] 3.9 Player allow list → server env/config; update without a redeploy if feasible.
+- [ ] 3.10 Schedule: parse the human-readable config into EventBridge Scheduler start/stop schedules (timezone aware).
+- [ ] 3.11 Start/stop control mechanism (per 1.7).
+- [ ] 3.12 DNS/IP publishing (per 1.4).
+- [ ] 3.13 IP allow-list mechanism (per 1.5), if adopted.
+- [ ] 3.14 Pre-open update check plus pre-update backup hook.
+- [ ] 3.15 IAM least privilege for every role; RCON secret in Secrets Manager.
+- [ ] 3.16 Stack outputs: server address, bucket name, control commands.
+- [ ] 3.17 Cost guardrails: AWS Budget alert (~$15/mo, email TBD) and a long-running-task alarm. **No idle auto-shutdown** (decision 7).
+- [ ] 3.18 CloudWatch dashboard **Service Health**:
+  - server running/desired count, task/instance status
+  - container CPU/memory, JVM/TPS if available
+  - online player count (custom metric from the backup sidecar via RCON `list`)
+  - last-backup age and backup success/failure
+  - restore/update job results, schedule invocations/failures, error log widget
+  - alarms: backup stale > 30 min while running, task crash loop, schedule failure
+- [ ] 3.19 CloudWatch dashboard **Costs**:
+  - `AWS/Billing EstimatedCharges` total and per service (requires enabling billing alerts)
+  - server-hours this month (custom metric), S3 bucket size/object count
+  - Cost Explorer custom widget (cached, month-to-date by service), budget status
+- [ ] 3.20 Cost-allocation tag (`project=minecraft-server`) on all resources.
+
+## Phase 4: Java application (backup / restore / update)
+- [x] 4.1 Gradle project skeleton, Java LTS, AWS SDK v2, JUnit 5, Mockito.
+- [ ] 4.2 RCON client (`save-off`, `save-all flush`, `save-on`, `list` players).
+- [ ] 4.3 Snapshot: archive the world dir → upload to S3 with a timestamped key.
+- [ ] 4.4 Retention: keep the newest 4 and delete older ones; never delete the only/last-good snapshot.
+- [ ] 4.5 Scheduler loop every 15 min (configurable); graceful final backup on SIGTERM.
+- [ ] 4.6 Restore: on startup, if the world is missing/empty, pull the latest snapshot. Also a manual "restore snapshot X" command.
+- [ ] 4.7 Update check: compare the current version vs the Mojang manifest and trigger a backup before updating.
+- [~] 4.8 Container image (Dockerfile) for the Java app, built by CDK assets.
+- [ ] 4.9 Structured logging, plus metrics if useful (last-backup-age alarm).
+
+## Phase 5: Testing
+- [ ] 5.1 CDK unit tests (Jest + `aws-cdk-lib/assertions`) for:
+  - resources/props
+  - IAM policies
+  - SG rules
+  - schedules
+  - retain policies
+  - snapshot test
+- [ ] 5.2 Schedule-parser unit tests (edge cases: overnight ranges, timezones, invalid input).
+- [ ] 5.3 Java unit tests: RCON (mocked socket), retention logic, S3 key parsing, archive round-trip, restore selection, update check.
+- [ ] 5.4 Java integration tests (optional): S3 via LocalStack/Testcontainers if Docker is available.
+- [ ] 5.5 `cdk synth` and cdk-nag security checks.
+- [ ] 5.6 Manual deploy to the AWS account → end-to-end checklist:
+  - Connect with the Minecraft client.
+  - Non-allow-listed player rejected.
+  - Backup appears every 15 min; only 4 kept.
+  - Stop/start keeps the world.
+  - Schedule fires.
+  - Update path works.
+  - Restore from snapshot works.
+- [ ] 5.7 Cost check after a few days of running.
+
+## Phase 6: Documentation
+- [ ] 6.1 README: what it is, architecture, prerequisites, deploy steps.
+- [ ] 6.2 Operator guide (non-technical): edit the schedule, add/remove players, start/stop, change size, restore a backup, with copy-paste commands.
+- [ ] 6.3 Developer guide: project layout, build/test commands, construct props reference.
+- [ ] 6.4 Troubleshooting and cost notes.
+- [ ] 6.5 Keep `claude/notes/decisions.md` current.
+
+## Phase 7: Claude capabilities (`claude/capabilities`)
+- [ ] 7.1 Skill: start/stop server and check status.
+- [ ] 7.2 Skill: change schedule (natural language → config → apply).
+- [ ] 7.3 Skill: manage the player allow list and IP allow list.
+- [ ] 7.4 Skill: list/restore backups.
+- [ ] 7.5 Skill: change server size and deploy.
+- [ ] 7.6 Test each skill end-to-end against the deployed stack.
+
+---
+
+## Answers from the user (2026-11-21)
+1. **Java Edition, vanilla.**
+2. **~4 hrs/week, 6–8 players.** This is small, so a few vCPU and ~4–8 GB RAM should be enough (to confirm in research).
+3. **No domain.** The user wants a **persistent AWS IP** (Elastic IP).
+   - Research note: Fargate tasks **cannot** attach an Elastic IP directly. Options:
+     - (a) ECS on EC2 with an EIP on the instance. Cheapest; an idle EIP costs ~$3.60/mo.
+     - (b) Fargate behind an NLB with EIPs. ~$16+/mo base.
+     - (c) Fargate plus a Lambda that re-points something on start.
+   - Leaning toward (a); decide in 1.2/1.4.
+4. **Region: us-east-1.** Timezone still to confirm.
+5. **No budget target, but "only use what we need"**: minimize always-on cost.
+6. **No existing world.** Start fresh.
+
+## Environment decisions
+- **Java 25 LTS** (Homebrew `openjdk@25`). `JAVA_HOME` is set in `~/.zshrc`, with a backup at `~/.zshrc.bak-20261121`. JDK 27 stays installed but unused.
+
+7. **Timezone: US Eastern** (`America/New_York`, DST-aware).
+
+## Open questions for the user
+- (none currently)
+
+## Scaffold notes (2026-11-21)
+- **CDK** (`src/CDK`): aws-cdk-lib 2.278, TS 7 (`tsc` no-emit) + `tsx` runner, Jest 30 + `@swc/jest`, zod 4, yaml, cdk-nag 3 (`Validations.of(app).addPlugins`). 33 tests passing.
+  - `npm audit`: moderate glob/minimatch advisories in Jest's dev-only deps; ignore unless a non-breaking fix appears.
+- **Java** (`src/app`): Gradle 9.9.2 wrapper, Kotlin DSL, `buildSrc` convention plugin `mc.java-conventions`, version catalog. Modules `common`, `sidecar`, `lambdas`. JUnit 6.1.3, AssertJ, Mockito, `-Werror`. 23 tests passing. Integration tests are tagged `integration` and run with `./gradlew integrationTest`.
+  - Fat jars: `sidecar-all.jar` (~35 MB), `lambdas-all.jar` (~61 MB). **TODO:** trim them by excluding unused SDK HTTP clients (netty/apache) and only shipping what each Lambda needs. Consider splitting the Lambdas into separate modules.
+  - Sidecar image (`sidecar/Dockerfile`, Corretto 25 AL2023, UID 1000) builds for arm64 and runs under Colima.
+- **Shells don't load ~/.zshrc** in Claude's Bash tool. Prefix Gradle with `export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home`.
+- VS Code: `.vscode/settings.json` points the Java extension at JDK 25; extension recommendations are listed.

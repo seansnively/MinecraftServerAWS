@@ -1,0 +1,10 @@
+{
+  "java.jdt.ls.java.home": "/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home",
+  "java.configuration.runtimes": [
+    { "name": "JavaSE-25", "path": "/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home", "default": true }
+  ],
+  "java.import.gradle.wrapper.enabled": true,
+  "java.import.gradle.java.home": "/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home",
+  "jest.rootPath": "src/CDK",
+  "files.exclude": { "**/.DS_Store": true, "**/cdk.out": true }
+}

@@ -1,0 +1,45 @@
+[versions]
+awssdk = "2.59.7"
+commons-compress = "1.28.0"
+jackson = "2.23.0"
+slf4j = "2.0.20"
+logback = "1.6.8"
+lambda-core = "1.4.1"
+lambda-events = "3.16.1"
+junit = "6.1.3"
+assertj = "3.27.7"
+mockito = "5.24.0"
+testcontainers = "2.0.5"
+shadow = "9.6.1"
+
+[libraries]
+awssdk-bom = { module = "software.amazon.awssdk:bom", version.ref = "awssdk" }
+awssdk-s3 = { module = "software.amazon.awssdk:s3" }
+awssdk-ssm = { module = "software.amazon.awssdk:ssm" }
+awssdk-ecs = { module = "software.amazon.awssdk:ecs" }
+awssdk-ec2 = { module = "software.amazon.awssdk:ec2" }
+awssdk-autoscaling = { module = "software.amazon.awssdk:autoscaling" }
+awssdk-scheduler = { module = "software.amazon.awssdk:scheduler" }
+awssdk-sns = { module = "software.amazon.awssdk:sns" }
+awssdk-secretsmanager = { module = "software.amazon.awssdk:secretsmanager" }
+awssdk-urlconnection = { module = "software.amazon.awssdk:url-connection-client" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
+jackson-bom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
+jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind" }
+jackson-yaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml" }
+jackson-jsr310 = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+lambda-core = { module = "com.amazonaws:aws-lambda-java-core", version.ref = "lambda-core" }
+lambda-events = { module = "com.amazonaws:aws-lambda-java-events", version.ref = "lambda-events" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+assertj = { module = "org.assertj:assertj-core", version.ref = "assertj" }
+mockito = { module = "org.mockito:mockito-core", version.ref = "mockito" }
+mockito-junit = { module = "org.mockito:mockito-junit-jupiter", version.ref = "mockito" }
+testcontainers-bom = { module = "org.testcontainers:testcontainers-bom", version.ref = "testcontainers" }
+testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
+
+[plugins]
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }

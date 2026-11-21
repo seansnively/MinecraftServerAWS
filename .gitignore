@@ -1,0 +1,26 @@
+# macOS
+.DS_Store
+
+# CDK / Node
+node_modules/
+cdk.out/
+.cdk.staging/
+*.d.ts
+*.js
+!src/CDK/jest.config.js
+
+# Java / Gradle
+.gradle/
+build/
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# Local secrets / overrides
+.env
+*.local.yaml

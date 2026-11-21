@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "vscjava.vscode-java-pack",
+    "vscjava.vscode-gradle",
+    "orta.vscode-jest",
+    "redhat.vscode-yaml",
+    "ms-vscode.powershell"
+  ]
+}

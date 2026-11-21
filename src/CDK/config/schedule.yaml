@@ -1,0 +1,17 @@
+# When the Minecraft server is open. All times are US Eastern.
+# Daylight saving is handled automatically.
+# Use 24-hour time (19:00 = 7pm). Don't use times between 02:00 and 02:59.
+# A window that ends "earlier" than it starts (e.g. 20:00-01:00) ends the next day.
+#
+# This file only seeds the schedule on the FIRST deploy. Afterwards, change it with:
+#   mc schedule edit        (Mac/Linux)
+#   mc.ps1 schedule edit    (Windows)
+
+timezone: America/New_York
+start_early_minutes: 10      # server boots this long before the open time
+
+weekly:
+  friday:   ["19:00-23:00"]  # placeholder; set at first deploy
+
+one_off: []                  # e.g. - { date: 2026-12-26, window: "12:00-20:00" }
+skip: []                     # e.g. - 2026-12-25
