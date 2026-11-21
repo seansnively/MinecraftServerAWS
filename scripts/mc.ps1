@@ -143,6 +143,7 @@ mc: control your Minecraft server
   mc schedule show               print the schedule
   mc schedule edit               edit the schedule (validated before it is saved)
   mc schedule check <file>       validate a schedule file without saving it
+  mc schedule set <file>         validate a schedule file, then save it
 
   mc players                     list who can join
   mc players add <name>          allow a player (Minecraft Java username)
@@ -252,6 +253,13 @@ function Cmd-Schedule([string[]] $a) {
       if ($a.Count -lt 2 -or -not (Test-Path $a[1])) { Fail 'usage: mc schedule check <file>' }
       if (-not (Test-ScheduleOrReport (Get-Content -Raw $a[1]))) { exit 1 }
     }
+    'set' {
+      if ($a.Count -lt 2 -or -not (Test-Path $a[1])) { Fail 'usage: mc schedule set <file>' }
+      $yaml = Get-Content -Raw $a[1]
+      if (-not (Test-ScheduleOrReport $yaml)) { exit 1 }
+      Set-Param schedule $yaml
+      Say "Saved. The server's start/stop times update within a minute."
+    }
     'edit' {
       $tmp = Join-Path ([System.IO.Path]::GetTempPath()) "mc-schedule-$([guid]::NewGuid().ToString('N').Substring(0,8)).yaml"
       Set-Content -Path $tmp -Value (Get-Param schedule) -NoNewline
@@ -268,7 +276,7 @@ function Cmd-Schedule([string[]] $a) {
         if ($again -match '^[Nn]') { Remove-Item $tmp; Fail 'schedule not changed' }
       }
     }
-    default { Fail 'usage: mc schedule show|edit|check <file>' }
+    default { Fail 'usage: mc schedule show|edit|check <file>|set <file>' }
   }
 }
 

@@ -43,6 +43,11 @@ switch (`${service} ${op}`) {
     else out.push(...Object.entries(state.outputs ?? {}).map(([k, v]) => `${k}\t${v}`));
     break;
   case 'ssm get-parameter': {
+    // Like the backup sidecar: a pending snapshot request is handled and reset to "none".
+    if (opts.name.endsWith('/snapshot-request') && state.params[opts.name] !== 'none' && state.service.running > 0) {
+      state.lastSnapshotRequest = state.params[opts.name];
+      if (!state.ignoreSnapshotRequests) state.params[opts.name] = 'none';
+    }
     const v = state.params[opts.name];
     if (v === undefined) fail(`ParameterNotFound: ${opts.name}`); else out.push(v);
     break;

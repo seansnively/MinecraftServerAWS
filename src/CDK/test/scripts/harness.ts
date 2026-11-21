@@ -19,6 +19,8 @@ export interface FakeState {
   updaterNewVersion?: string;
   updaterExitCode?: number;
   lastValidate?: string;
+  lastSnapshotRequest?: string;
+  ignoreSnapshotRequests?: boolean;
 }
 
 export const OUTPUTS = {

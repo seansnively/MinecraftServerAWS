@@ -172,18 +172,18 @@ Layout:
 - [ ] 5.7 Cost check after a few days of running.
 
 ## Phase 6: Documentation
-- [ ] 6.1 README: what it is, architecture, prerequisites, deploy steps.
-- [ ] 6.2 Operator guide (non-technical): edit the schedule, add/remove players, start/stop, change size, restore a backup, with copy-paste commands.
-- [ ] 6.3 Developer guide: project layout, build/test commands, construct props reference.
-- [ ] 6.4 Troubleshooting and cost notes.
-- [ ] 6.5 Keep `claude/notes/decisions.md` current.
+- [x] 6.1 README: what it is, architecture, prerequisites, deploy steps.
+- [x] 6.2 Operator guide (non-technical): edit the schedule, add/remove players, start/stop, change size, restore a backup, with copy-paste commands.
+- [x] 6.3 Developer guide: project layout, build/test commands, construct props reference.
+- [x] 6.4 Troubleshooting and cost notes.
+- [x] 6.5 Keep `claude/notes/decisions.md` current.
 
 ## Phase 7: Claude capabilities (`claude/capabilities`)
-- [ ] 7.1 Skill: start/stop server and check status.
-- [ ] 7.2 Skill: change schedule (natural language → config → apply).
-- [ ] 7.3 Skill: manage the player allow list and IP allow list.
-- [ ] 7.4 Skill: list/restore backups.
-- [ ] 7.5 Skill: change server size and deploy.
+- [x] 7.1 Skill: start/stop server and check status.
+- [x] 7.2 Skill: change schedule (natural language → config → apply).
+- [x] 7.3 Skill: manage the player allow list and IP allow list.
+- [x] 7.4 Skill: list/restore backups.
+- [x] 7.5 Skill: change server size and deploy.
 - [ ] 7.6 Test each skill end-to-end against the deployed stack.
 
 ---
@@ -334,3 +334,13 @@ Layout:
   - an operator IAM policy
   - docs (Phase 6)
   - Claude capabilities (Phase 7)
+- **2026-11-21: pre-deploy work done.**
+  - `Control` construct:
+    - SSM Automation runbooks `Minecraft-<server>-Start`/`-Stop` (caller's permissions, wait for runningCount)
+    - managed policy `minecraft-<server>-operator`, scoped to this server; a test derives the CLI calls from `scripts/mc` and checks each against the policy
+    - outputs `OperatorPolicyArn` and `ConsoleStartStop`
+  - New command `mc schedule set <file>` (non-interactive, for Claude).
+  - Fixed: bash wait loops never advanced when MC_POLL_SECONDS=0. The fake AWS now emulates the sidecar resetting `snapshot-request`.
+  - Docs: README, docs/FIRST_DEPLOY.md (tools, settings, deploy, one-time account settings, verification checklist, updates, teardown), docs/OPERATOR_GUIDE.md (non-technical), docs/DEVELOPER_GUIDE.md.
+  - Claude skills in `claude/capabilities/`: minecraft-server-control, -schedule, -players, -worlds, -server-admin. Symlinked into `.claude/skills/`.
+  - **Not done until there is a real deploy:** TASKS 5.6 (end-to-end checklist in FIRST_DEPLOY.md), 5.7 (cost check), 7.6 (test the skills against the deployed stack). PowerShell tests still need `pwsh`.

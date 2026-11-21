@@ -96,6 +96,23 @@ describe.each(shells)('operator script (%s)', (shell) => {
       expect(r.state.lastValidate).toContain('"7pm-11pm"'); // YAML (with quotes) reached the Lambda intact
     });
 
+    test('set validates, then saves; an invalid file is not saved', () => {
+      const fs = require('node:fs');
+      const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'set-'));
+      fs.writeFileSync(`${dir}/good.yaml`, 'timezone: America/New_York\nweekly:\n  sunday: ["13:00-17:00"]\n');
+      fs.writeFileSync(`${dir}/bad.yaml`, 'timezone: America/New_York\nweekly:\n  sunday: ["7pm-11pm"]\n');
+
+      const good = run(['schedule', 'set', `${dir}/good.yaml`]);
+      expect(good.code).toBe(0);
+      expect(good.state.params![P('schedule')]).toContain('sunday: ["13:00-17:00"]');
+      expect(good.stdout).toContain('Fri Nov 27, 7:00 PM - 11:00 PM'); // fake's upcoming sessions
+
+      const bad = run(['schedule', 'set', `${dir}/bad.yaml`]);
+      expect(bad.code).not.toBe(0);
+      expect(bad.stdout).toContain('NOT saved');
+      expect(bad.state.calls!.some((c) => c.op === 'put-parameter')).toBe(false);
+    });
+
     test('edit validates, then saves the edited schedule', () => {
       // "Editor" that rewrites the file to a new valid schedule.
       const editor = shell === 'bash'
@@ -218,11 +235,16 @@ describe.each(shells)('operator script (%s)', (shell) => {
     });
 
     test('save while running asks the sidecar (snapshot-request) and waits for it', () => {
-      // The fake never resets the request, so the script times out; with poll 0 that is immediate.
-      const r = run(['world', 'save', 'before', 'nether'], { service: { desired: 1, running: 1, pending: 0 } },
-        { env: { MC_POLL_SECONDS: '0' } });
-      const put = r.state.calls!.find((c) => c.op === 'put-parameter' && c.opts.name === P('snapshot-request'))!;
-      expect(String(put.opts.value)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\|before-nether$/);
+      const r = run(['world', 'save', 'before', 'nether'], { service: { desired: 1, running: 1, pending: 0 } });
+      expect(r.code).toBe(0);
+      expect(r.state.lastSnapshotRequest).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\|before-nether$/);
+      expect(r.stdout).toContain('Saved a permanent backup of main-26.3');
+    });
+
+    test('save gives up with a clear message if the server never confirms', () => {
+      const r = run(['world', 'save'], { service: { desired: 1, running: 1, pending: 0 }, ignoreSnapshotRequests: true });
+      expect(r.code).not.toBe(0);
+      expect(r.stderr).toContain('did not confirm the backup');
     });
 
     test('save while stopped copies the latest backup to manual/ with a label tag', () => {

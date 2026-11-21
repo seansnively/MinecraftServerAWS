@@ -15,6 +15,7 @@ CONFIG_FILE="${MC_CONFIG:-$HOME/.minecraft-aws}"
 AWS_CLI="${MC_AWS_CLI:-aws}"          # overridable for tests
 CURL="${MC_CURL:-curl}"               # overridable for tests
 POLL_SECONDS="${MC_POLL_SECONDS:-10}"
+STEP=$(( POLL_SECONDS > 0 ? POLL_SECONDS : 1 ))   # wait loops always make progress, even with polling at 0 (tests)
 MOJANG_MANIFEST="https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -119,6 +120,7 @@ mc: control your Minecraft server
   mc schedule show               print the schedule
   mc schedule edit               edit the schedule (validated before it is saved)
   mc schedule check <file>       validate a schedule file without saving it
+  mc schedule set <file>         validate a schedule file, then save it
 
   mc players                     list who can join
   mc players add <name>          allow a player (Minecraft Java username)
@@ -188,7 +190,7 @@ cmd_start() {
     if [[ "$health" == "HEALTHY" ]]; then
       say ""; say "Ready! Players can join at: $(out ServerAddress)"; return 0
     fi
-    printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + POLL_SECONDS ))
+    printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + STEP ))
   done
   echo; warn "still not ready after 15 minutes. Check with:  mc status   or   mc logs"
 }
@@ -201,7 +203,7 @@ cmd_stop() {
   local waited=0
   while (( waited < 900 )); do
     if ! is_running; then say ""; say "Stopped. The world is backed up."; return 0; fi
-    printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + POLL_SECONDS ))
+    printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + STEP ))
   done
   echo; warn "still stopping after 15 minutes. Check with:  mc status"
 }
@@ -256,6 +258,11 @@ cmd_schedule() {
     check)
       [[ -f "${2:-}" ]] || die "usage: mc schedule check <file>"
       schedule_check_or_die "$(cat "$2")" ;;
+    set)
+      [[ -f "${2:-}" ]] || die "usage: mc schedule set <file>"
+      schedule_check_or_die "$(cat "$2")" || exit 1
+      put_param schedule "$(cat "$2")"
+      say "Saved. The server's start/stop times update within a minute." ;;
     edit)
       local tmp; tmp="$(mktemp "${TMPDIR:-/tmp}/mc-schedule.XXXXXX")"; mv "$tmp" "$tmp.yaml"; tmp="$tmp.yaml"
       param schedule > "$tmp"
@@ -269,7 +276,7 @@ cmd_schedule() {
         printf 'Edit again? [Y/n] '; local again; read -r again
         [[ "$again" =~ ^[Nn] ]] && { rm -f "$tmp"; die "schedule not changed"; }
       done ;;
-    *) die "usage: mc schedule show|edit|check <file>" ;;
+    *) die "usage: mc schedule show|edit|check <file>|set <file>" ;;
   esac
 }
 
@@ -370,7 +377,7 @@ cmd_world() {
         local waited=0
         while (( waited < 300 )); do
           [[ "$(param snapshot-request)" == "none" ]] && { say "Saved a permanent backup of $world."; return 0; }
-          printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + POLL_SECONDS ))
+          printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + STEP ))
         done
         echo; die "the server did not confirm the backup within 5 minutes (see: mc logs backup)"
       else

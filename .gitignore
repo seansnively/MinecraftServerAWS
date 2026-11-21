@@ -24,3 +24,6 @@ build/
 # Local secrets / overrides
 .env
 *.local.yaml
+
+# Claude Code local settings (personal)
+.claude/settings.local.json

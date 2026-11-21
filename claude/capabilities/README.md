@@ -1,0 +1,28 @@
+# Claude capabilities for the Minecraft server
+
+Claude Code skills that let Claude operate the server for you in plain language ("start the server", "add Steve", "we play Fridays 7–11pm now", "make a new world for 26.4"). They drive the same `mc` commands a person would use, so everything Claude can do is visible and repeatable.
+
+| Skill | Handles |
+|---|---|
+| `minecraft-server-control` | start, stop, status, address, logs |
+| `minecraft-schedule` | plain-language schedule changes → validated YAML → saved |
+| `minecraft-players` | whitelist and admins |
+| `minecraft-worlds` | worlds, backups, restores, version holds and upgrades |
+| `minecraft-server-admin` | size/settings changes and deploys (owner only, always confirmed) |
+
+## Using them
+- **In this repository:** they're already linked under `.claude/skills/`, so Claude Code picks them up when started here.
+- **Everywhere on your computer:** copy or link them into your personal skills folder:
+  ```bash
+  mkdir -p ~/.claude/skills
+  for s in claude/capabilities/minecraft-*; do ln -sfn "$PWD/$s" ~/.claude/skills/; done
+  ```
+  On Windows, copy the `minecraft-*` folders into `%USERPROFILE%\.claude\skills\`.
+
+## Requirements
+The same as for running `mc` by hand: the AWS CLI, `aws login`, and the operator policy attached (see docs/OPERATOR_GUIDE.md). Claude can't sign in for you. When the sign-in expires, it will ask you to run `aws login`.
+
+## Safety built into the skills
+- Claude confirms before stopping a running server, deleting a world, upgrading a world, making someone an admin, or deploying.
+- Schedule edits are validated before saving, and shown to you first.
+- Claude never calls AWS APIs directly to start or stop the server; it always goes through `mc`.
