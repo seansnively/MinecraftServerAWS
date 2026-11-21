@@ -97,6 +97,14 @@ export interface RuntimeConfigProps {
   readonly initialVersion: string;
 }
 
+/** SSM can't store empty strings, so an empty player list is stored as this sentinel. */
+export const EMPTY_LIST = '-';
+
+/** Player list as stored in SSM: `Alice,Bob`, or `-` for an empty list. (Shell-friendly: no JSON needed.) */
+export function nameList(names: string[]): string {
+  return names.length === 0 ? EMPTY_LIST : names.join(',');
+}
+
 /** SSM path prefix for one server's runtime settings. */
 export function paramPrefix(serverName: string): string {
   return `/minecraft/${serverName}`;
@@ -108,8 +116,8 @@ export function paramPrefix(serverName: string): string {
  * | Parameter      | Value format                                                  |
  * |----------------|---------------------------------------------------------------|
  * | schedule       | schedule YAML (see config/schedule.yaml)                     |
- * | whitelist      | JSON array of `{ "name": string, "uuid"?: string }`          |
- * | ops            | JSON array of usernames                                       |
+ * | whitelist      | comma-separated usernames, or `-` for nobody                  |
+ * | ops            | comma-separated usernames, or `-` for nobody                  |
  * | version        | Minecraft release id, e.g. `26.3` (moved by the updater)     |
  * | hold-version   | `true` / `false`: freeze updates                              |
  * | restore-key    | `latest` or an S3 key to restore on next start                |
@@ -134,8 +142,8 @@ export class RuntimeConfig extends Construct {
       new SeededParameter(this, pid, { parameterName: `${prefix}/${name}`, seedValue, description });
 
     this.schedule = p('Schedule', 'schedule', props.scheduleYaml, 'Server open hours (YAML, US Eastern). Edit with: mc schedule edit');
-    this.whitelist = p('Whitelist', 'whitelist', JSON.stringify(props.players.map((name) => ({ name }))), 'Players allowed to join. Edit with: mc players');
-    this.ops = p('Ops', 'ops', JSON.stringify(props.ops), 'Players with operator permissions. Edit with: mc players op');
+    this.whitelist = p('Whitelist', 'whitelist', nameList(props.players), 'Players allowed to join. Edit with: mc players add/remove');
+    this.ops = p('Ops', 'ops', nameList(props.ops), 'Players with operator permissions. Edit with: mc players op/deop');
     this.version = p('Version', 'version', props.initialVersion, 'Pinned Minecraft version; moved by the pre-open updater');
     this.holdVersion = p('HoldVersion', 'hold-version', 'false', 'true = skip automatic updates. Edit with: mc version hold');
     this.restoreKey = p('RestoreKey', 'restore-key', 'latest', 'Snapshot to restore on next start (latest or an S3 key). Edit with: mc restore');

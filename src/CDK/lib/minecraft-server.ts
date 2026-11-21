@@ -182,25 +182,35 @@ export class MinecraftServer extends Construct {
       includeUpdates: this.minecraft.versionPolicy !== 'pinned',
     });
 
-    new cdk.CfnOutput(this, 'ServerAddress', {
+    this.output('ServerAddress', {
       description: 'Address players add in Minecraft (Multiplayer > Add Server)',
       value: cdk.Fn.join(':', [this.network.elasticIp.attrPublicIp, `${MINECRAFT_PORT}`]),
     });
-    new cdk.CfnOutput(this, 'BackupBucketName', { value: this.storage.bucket.bucketName });
-    new cdk.CfnOutput(this, 'ClusterName', { value: this.compute.cluster.clusterName });
-    new cdk.CfnOutput(this, 'ServiceName', { value: this.server.service.serviceName });
-    new cdk.CfnOutput(this, 'LogGroupName', { value: this.server.logGroup.logGroupName });
-    new cdk.CfnOutput(this, 'ScheduleFunctionName', {
+    this.output('BackupBucketName', { value: this.storage.bucket.bucketName });
+    this.output('ClusterName', { value: this.compute.cluster.clusterName });
+    this.output('ServiceName', { value: this.server.service.serviceName });
+    this.output('LogGroupName', { value: this.server.logGroup.logGroupName });
+    this.output('ScheduleFunctionName', {
       description: 'Lambda used by `mc schedule check` to validate a schedule',
       value: this.scheduling.reconciler.functionName,
     });
-    new cdk.CfnOutput(this, 'UpdaterTaskDefinitionArn', { value: this.updater.taskDefinition.taskDefinitionArn });
-    new cdk.CfnOutput(this, 'UpdaterSecurityGroupId', { value: this.updater.securityGroup.securityGroupId });
-    new cdk.CfnOutput(this, 'PublicSubnetIds', { value: this.network.vpc.publicSubnets.map((s) => s.subnetId).join(',') });
-    new cdk.CfnOutput(this, 'AlertTopicArn', { value: this.alerts.topic.topicArn });
+    this.output('UpdaterTaskDefinitionArn', { value: this.updater.taskDefinition.taskDefinitionArn });
+    this.output('UpdaterSecurityGroupId', { value: this.updater.securityGroup.securityGroupId });
+    this.output('PublicSubnetIds', { value: this.network.vpc.publicSubnets.map((s) => s.subnetId).join(',') });
+    this.output('AlertTopicArn', { value: this.alerts.topic.topicArn });
 
     cdk.Tags.of(this).add('project', 'minecraft-server');
     cdk.Tags.of(this).add('minecraft:server', props.serverName);
+  }
+
+  /**
+   * Stack output with a fixed logical id (e.g. `ServerAddress`), so the operator scripts can read it
+   * with `describe-stacks` without knowing construct paths. One MinecraftServer per stack.
+   */
+  private output(id: string, props: cdk.CfnOutputProps): cdk.CfnOutput {
+    const out = new cdk.CfnOutput(this, id, props);
+    out.overrideLogicalId(id);
+    return out;
   }
 }
 

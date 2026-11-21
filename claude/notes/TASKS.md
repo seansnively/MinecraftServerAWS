@@ -104,13 +104,13 @@ Layout:
 - [x] 3.8 Security group: 25565 open to the world, or to allow-listed IPs; RCON never public.
 - [ ] 3.9 Player allow list → server env/config; update without a redeploy if feasible.
 - [x] 3.10 Schedule: parse the human-readable config into EventBridge Scheduler start/stop schedules (timezone aware).
-- [ ] 3.11 Start/stop control mechanism (per 1.7).
+- [x] 3.11 Start/stop control mechanism (per 1.7).
 - [x] 3.12 DNS/IP publishing (per 1.4).
 - [ ] 3.13 IP allow-list mechanism (per 1.5), if adopted.
 - [~] 3.14 Pre-open update check plus pre-update backup hook.
 - [~] 3.15 IAM least privilege for every role; RCON secret in Secrets Manager.
 - [~] 3.16 Stack outputs: server address, bucket name, control commands.
-- [ ] 3.21 **Multiple worlds** (decision 18): `active-world` + `snapshot-request` SSM params ✅; tag-based retention ✅; `mc world list/new/load/save/delete` in bash + PowerShell (with 3.11 scripts).
+- [~] 3.21 **Multiple worlds** (decision 18): `active-world` + `snapshot-request` SSM params ✅; tag-based retention ✅; `mc world list/new/load/save/delete` in bash + PowerShell (with 3.11 scripts).
 - [ ] 3.17 Cost guardrails: AWS Budget alert (~$15/mo, email TBD) and a long-running-task alarm. **No idle auto-shutdown** (decision 7).
 - [ ] 3.18 CloudWatch dashboard **Service Health**:
   - server running/desired count, task/instance status
@@ -141,7 +141,12 @@ Layout:
   - per-world downgrade guard
   - `snapshot-request` polling, manual snapshot with label
   - the updater only touches the active world and honors its hold
-- [ ] 4.11 **Restore renders whitelist.json / ops.json** from the SSM JSON, resolving names → UUIDs via the Mojang API and caching UUIDs back into SSM.
+- [ ] 4.11 **Restore renders whitelist.json / ops.json** from the SSM comma lists (`Alice,Bob` or `-`). It resolves names to UUIDs via the Mojang API, cached in `worlds/<server>/_meta/uuids.json`.
+- [ ] 4.12 **Sidecar config sync loop (every ~1 min while running):**
+  - apply whitelist/ops diffs via RCON (`whitelist add/remove`, `op/deop`)
+  - handle `snapshot-request` (`<ts>|<label>`): take a manual/ snapshot tagged `label=<label>`, then reset to `none`
+  - write WORLD.json (`createdVersion`, `lastVersion`, `lastPlayedAt`, `holdVersion`), pretty-printed and flat, because the bash script greps it
+  - write LATEST.json `{ "key": ... }`
 - [ ] 4.9 Structured logging, plus metrics if useful (last-backup-age alarm).
 
 ## Phase 5: Testing
@@ -265,3 +270,11 @@ Layout:
     - `javaLambdaCode()` bundles locally with Gradle when JDK 25 is found, otherwise in Docker. Tests skip bundling via `aws:cdk:bundling-stacks: []`.
   - New outputs for scripts: `ScheduleFunctionName`, `UpdaterTaskDefinitionArn`, `UpdaterSecurityGroupId`, `PublicSubnetIds`, `AlertTopicArn`.
 - **Open item:** verify the universal-target input casing (`Cluster`/`Service`/`DesiredCount`) on first deploy, e.g. with a one-off schedule 3 minutes out.
+- **2026-11-21: operator scripts done.**
+  - `scripts/mc` (bash 3.2-compatible, needs only the AWS CLI, curl, sed and awk), `scripts/mc.ps1` (PowerShell 5.1+), and the `scripts/mc.cmd` wrapper.
+  - Commands: setup, status, address, start [--update], stop, schedule show/edit/check, players add/remove/op/deop, world list/new/load/save/delete, backups, restore, version [hold], logs, deploy.
+  - 32 behaviour tests run the real scripts against a fake AWS CLI (`test/scripts/fakes/fake-aws.mjs`); they cover both shells when `pwsh` is present. **pwsh is not installed yet**, so the PowerShell tests are skipped (`brew install --cask powershell`).
+  - Design changes:
+    - player lists are comma-separated, not JSON
+    - stack outputs have fixed logical ids
+    - validate mode returns a base64 `report` so bash needs no JSON parser

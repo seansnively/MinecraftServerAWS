@@ -1,0 +1,488 @@
+#!/usr/bin/env bash
+# mc: everyday controls for the Minecraft server on AWS (Mac / Linux).
+#
+#   mc help                      show all commands
+#
+# Needs: the AWS CLI (v2), signed in to the account (`aws login` / `aws sso login`), and curl.
+# Windows users: use mc.ps1 (same commands).
+#
+# Kept compatible with macOS's built-in bash 3.2 (no associative arrays, no mapfile).
+
+set -euo pipefail
+
+REGION="${MC_REGION:-us-east-1}"
+CONFIG_FILE="${MC_CONFIG:-$HOME/.minecraft-aws}"
+AWS_CLI="${MC_AWS_CLI:-aws}"          # overridable for tests
+CURL="${MC_CURL:-curl}"               # overridable for tests
+POLL_SECONDS="${MC_POLL_SECONDS:-10}"
+MOJANG_MANIFEST="https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+SERVER=""
+OUTPUTS=""
+
+# ---------------------------------------------------------------------------------------------- helpers
+
+die()  { echo "Error: $*" >&2; exit 1; }
+say()  { echo "$*"; }
+warn() { echo "Warning: $*" >&2; }
+
+aws_() { "$AWS_CLI" --region "$REGION" "$@"; }
+awst() { "$AWS_CLI" --region "$REGION" --output text "$@"; }
+
+load_server() {
+  if [[ -z "$SERVER" ]]; then SERVER="${MC_SERVER:-}"; fi
+  if [[ -z "$SERVER" && -f "$CONFIG_FILE" ]]; then SERVER="$(sed -n 's/^server=//p' "$CONFIG_FILE" | head -1)"; fi
+  [[ -n "$SERVER" ]] || die "no server selected. Run:  mc setup <server-name>   (the serverName from server.yaml)"
+}
+
+# Stack outputs, fetched once per run.
+out() {
+  if [[ -z "$OUTPUTS" ]]; then
+    OUTPUTS="$(awst cloudformation describe-stacks --stack-name "Minecraft-$SERVER" \
+      --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' 2>/dev/null)" \
+      || die "can't find the stack Minecraft-$SERVER. Is it deployed, and are you signed in to the right AWS account?"
+  fi
+  local v
+  v="$(printf '%s\n' "$OUTPUTS" | awk -F'\t' -v k="$1" '$1 == k { print $2 }')"
+  [[ -n "$v" ]] || die "stack output '$1' is missing (redeploy with: mc deploy)"
+  printf '%s' "$v"
+}
+
+param_name() { printf '/minecraft/%s/%s' "$SERVER" "$1"; }
+param()      { awst ssm get-parameter --name "$(param_name "$1")" --query Parameter.Value; }
+put_param()  { awst ssm put-parameter --name "$(param_name "$1")" --type String --overwrite "--value=$2" >/dev/null; }
+
+valid_player() { [[ "$1" =~ ^[A-Za-z0-9_]{3,16}$ ]]; }
+valid_world_name() { [[ "$1" =~ ^[a-z][a-z0-9-]{0,23}$ && "$1" != *- ]]; }
+
+# Player lists are stored as "Alice,Bob", or "-" for nobody. Pure bash (no pipes) so pipefail can't bite.
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+list_names() { local v="$1" x; [[ "$v" == "-" || -z "$v" ]] && return 0; local IFS=','; for x in $v; do [[ -n "$x" ]] && printf '%s\n' "$x"; done; return 0; }
+has_name() { local x n; n="$(lower "$2")"; while read -r x; do [[ "$(lower "$x")" == "$n" ]] && return 0; done < <(list_names "$1"); return 1; }
+add_name() { if [[ "$1" == "-" || -z "$1" ]]; then printf '%s' "$2"; else printf '%s,%s' "$1" "$2"; fi; }
+remove_name() {
+  local x n out=""; n="$(lower "$2")"
+  while read -r x; do [[ "$(lower "$x")" == "$n" ]] || out="${out:+$out,}$x"; done < <(list_names "$1")
+  printf '%s' "${out:--}"
+}
+
+# Extract a top-level string/number field from small flat JSON (WORLD.json, LATEST.json, Lambda output).
+json_field() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\{0,1\}\([^\",}]*\)\"\{0,1\}.*/\1/p" | head -1; }
+
+service_counts() { # -> "desired running pending"
+  awst ecs describe-services --cluster "$(out ClusterName)" --services "$(out ServiceName)" \
+    --query 'services[0].[desiredCount,runningCount,pendingCount]' | tr '\t' ' '
+}
+is_running() { local d r p; read -r d r p <<<"$(service_counts)"; [[ "$d" != "0" || "$r" != "0" || "$p" != "0" ]]; }
+require_stopped() {
+  if is_running; then die "the server is running. Stop it first with:  mc stop"; fi
+}
+
+minecraft_health() { # HEALTHY | UNHEALTHY | UNKNOWN | (empty if no task)
+  local task
+  task="$(awst ecs list-tasks --cluster "$(out ClusterName)" --service-name "$(out ServiceName)" --query 'taskArns[0]')"
+  [[ -z "$task" || "$task" == "None" ]] && return 0
+  awst ecs describe-tasks --cluster "$(out ClusterName)" --tasks "$task" \
+    --query "tasks[0].containers[?name=='minecraft'].healthStatus | [0]"
+}
+
+latest_release() {
+  "$CURL" -fsS "$MOJANG_MANIFEST" | tr -d '\n' | sed -n 's/.*"latest"[[:space:]]*:[[:space:]]*{[[:space:]]*"release"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
+}
+
+world_prefix() { printf 'worlds/%s/%s/' "$SERVER" "$1"; }
+world_file()   { aws_ s3 cp "s3://$(out BackupBucketName)/$(world_prefix "$1")$2" - 2>/dev/null || true; }
+world_exists() { [[ -n "$(awst s3api list-objects-v2 --bucket "$(out BackupBucketName)" --prefix "$(world_prefix "$1")" --max-items 1 --query 'Contents[0].Key' 2>/dev/null | grep -v '^None$' || true)" ]]; }
+
+utc_stamp() { date -u +%Y-%m-%dT%H-%M-%SZ; }
+
+confirm() { # confirm "<prompt>" "<exact text to type>"
+  local answer
+  printf '%s\nType %s to continue: ' "$1" "$2"
+  read -r answer
+  [[ "$answer" == "$2" ]] || die "cancelled"
+}
+
+# --------------------------------------------------------------------------------------------- commands
+
+cmd_help() {
+  cat <<'EOF'
+mc: control your Minecraft server
+
+  mc setup <server-name>         remember which server these commands control
+  mc status                      is it running? address, world, version, next sessions
+  mc address                     the address players type into Minecraft
+  mc start [--update]            start now (--update: check for a new Minecraft version first)
+  mc stop                        stop now (takes a final backup first)
+
+  mc schedule show               print the schedule
+  mc schedule edit               edit the schedule (validated before it is saved)
+  mc schedule check <file>       validate a schedule file without saving it
+
+  mc players                     list who can join
+  mc players add <name>          allow a player (Minecraft Java username)
+  mc players remove <name>       remove a player
+  mc players op <name>           give a player admin commands
+  mc players deop <name>         take admin commands away
+
+  mc world list                  all worlds on this server
+  mc world new <name>            start a fresh world on the newest Minecraft version
+  mc world load <world> [--upgrade]  switch to another world (stays on its own version unless --upgrade)
+  mc world save [label]          take a backup now that is kept forever
+  mc world delete <world>        delete a world (kept in the trash for 30 days)
+
+  mc backups [world]             list backups of a world (default: the active one)
+  mc restore <backup-key>        restore that backup on the next start
+  mc version                     current Minecraft version and update settings
+  mc version hold on|off         pause / resume automatic updates
+  mc logs [minecraft|backup|restore|update]   live server logs (Ctrl-C to stop)
+  mc deploy                      apply changes to config/server.yaml (server must be stopped)
+
+Options: --server <name> (or set MC_SERVER) to pick a server.
+EOF
+}
+
+cmd_setup() {
+  local name="${1:-}"
+  [[ -n "$name" ]] || die "usage: mc setup <server-name>"
+  SERVER="$name"
+  awst sts get-caller-identity --query Account >/dev/null 2>&1 || die "you are not signed in to AWS. Run:  aws login"
+  out ServerAddress >/dev/null
+  printf 'server=%s\n' "$name" > "$CONFIG_FILE"
+  say "OK: mc now controls '$name'. Try:  mc status"
+}
+
+cmd_address() { load_server; out ServerAddress; echo; }
+
+cmd_status() {
+  load_server
+  local d r p health world version hold
+  read -r d r p <<<"$(service_counts)"
+  world="$(param active-world)"; version="$(param version)"; hold="$(param hold-version)"
+  if [[ "$r" != "0" ]]; then
+    health="$(minecraft_health)"
+    if [[ "$health" == "HEALTHY" ]]; then say "Server:   RUNNING (ready to join)"; else say "Server:   STARTING (${health:-booting})"; fi
+  elif [[ "$d" != "0" || "$p" != "0" ]]; then say "Server:   STARTING (machine booting)"
+  else say "Server:   STOPPED"; fi
+  say "Address:  $(out ServerAddress)"
+  say "World:    $world"
+  say "Version:  $version$([[ "$hold" == "true" ]] && echo '  (automatic updates paused)')"
+  say "Next sessions:"
+  schedule_validate_text "$(param schedule)" | sed -n 's/^NEXT: /  /p' | head -5 || true
+}
+
+cmd_start() {
+  load_server
+  local update=false
+  [[ "${1:-}" == "--update" ]] && update=true
+  if is_running; then
+    say "The server is already running (or starting). Address: $(out ServerAddress)"; return 0
+  fi
+  if $update; then run_updater; fi
+  awst ecs update-service --cluster "$(out ClusterName)" --service "$(out ServiceName)" --desired-count 1 >/dev/null
+  say "Starting... this usually takes 3-6 minutes."
+  local waited=0 health=""
+  while (( waited < 900 )); do
+    health="$(minecraft_health || true)"
+    if [[ "$health" == "HEALTHY" ]]; then
+      say ""; say "Ready! Players can join at: $(out ServerAddress)"; return 0
+    fi
+    printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + POLL_SECONDS ))
+  done
+  echo; warn "still not ready after 15 minutes. Check with:  mc status   or   mc logs"
+}
+
+cmd_stop() {
+  load_server
+  if ! is_running; then say "The server is already stopped."; return 0; fi
+  awst ecs update-service --cluster "$(out ClusterName)" --service "$(out ServiceName)" --desired-count 0 >/dev/null
+  say "Stopping (saving and taking a final backup)..."
+  local waited=0
+  while (( waited < 900 )); do
+    if ! is_running; then say ""; say "Stopped. The world is backed up."; return 0; fi
+    printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + POLL_SECONDS ))
+  done
+  echo; warn "still stopping after 15 minutes. Check with:  mc status"
+}
+
+run_updater() {
+  say "Checking for a Minecraft update (backing up first if there is one)..."
+  local task
+  task="$(awst ecs run-task --cluster "$(out ClusterName)" --launch-type FARGATE \
+    --task-definition "$(out UpdaterTaskDefinitionArn)" \
+    --network-configuration "awsvpcConfiguration={subnets=[$(out PublicSubnetIds)],securityGroups=[$(out UpdaterSecurityGroupId)],assignPublicIp=ENABLED}" \
+    --query 'tasks[0].taskArn')"
+  aws_ ecs wait tasks-stopped --cluster "$(out ClusterName)" --tasks "$task"
+  local code
+  code="$(awst ecs describe-tasks --cluster "$(out ClusterName)" --tasks "$task" --query 'tasks[0].containers[0].exitCode')"
+  [[ "$code" == "0" ]] || warn "the update check failed (exit $code); starting on the current version. See: mc logs update"
+  say "Version: $(param version)"
+}
+
+# Prints "VALID" or "INVALID", then "ERROR: ..." / "NEXT: ..." lines.
+schedule_validate_text() {
+  local yaml="$1" payload tmp
+  tmp="$(mktemp)"
+  # JSON-encode the YAML: escape backslashes and quotes, turn newlines into \n.
+  payload="{\"validate\":\"$(printf '%s' "$yaml" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e $'s/\t/  /g' | awk '{printf "%s\\n", $0}')\"}"
+  awst lambda invoke --function-name "$(out ScheduleFunctionName)" --cli-binary-format raw-in-base64-out \
+    --payload "$payload" "$tmp" >/dev/null
+  # The Lambda returns a base64 plain-text report: VALID|INVALID, then "ERROR: ..." / "NEXT: ..." lines.
+  local report
+  report="$(tr -d '\n' <"$tmp" | sed -n 's/.*"report"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9+\/=]*\)".*/\1/p')"
+  rm -f "$tmp"
+  [[ -n "$report" ]] || { echo INVALID; echo "ERROR: could not check the schedule (is the stack up to date? run: mc deploy)"; return 0; }
+  printf '%s' "$report" | base64 --decode
+}
+
+schedule_check_or_die() {
+  local result
+  result="$(schedule_validate_text "$1")"
+  if [[ "$(printf '%s\n' "$result" | head -1)" != "VALID" ]]; then
+    say "The schedule has problems, so it was NOT saved:"
+    printf '%s\n' "$result" | sed -n 's/^ERROR: /  - /p'
+    return 1
+  fi
+  say "Looks good. Upcoming sessions:"
+  printf '%s\n' "$result" | sed -n 's/^NEXT: /  /p' | head -8
+}
+
+cmd_schedule() {
+  load_server
+  local sub="${1:-show}"
+  case "$sub" in
+    show) param schedule ;;
+    check)
+      [[ -f "${2:-}" ]] || die "usage: mc schedule check <file>"
+      schedule_check_or_die "$(cat "$2")" ;;
+    edit)
+      local tmp; tmp="$(mktemp "${TMPDIR:-/tmp}/mc-schedule.XXXXXX")"; mv "$tmp" "$tmp.yaml"; tmp="$tmp.yaml"
+      param schedule > "$tmp"
+      while true; do
+        "${VISUAL:-${EDITOR:-nano}}" "$tmp"
+        if schedule_check_or_die "$(cat "$tmp")"; then
+          put_param schedule "$(cat "$tmp")"
+          say "Saved. The server's start/stop times update within a minute."
+          rm -f "$tmp"; return 0
+        fi
+        printf 'Edit again? [Y/n] '; local again; read -r again
+        [[ "$again" =~ ^[Nn] ]] && { rm -f "$tmp"; die "schedule not changed"; }
+      done ;;
+    *) die "usage: mc schedule show|edit|check <file>" ;;
+  esac
+}
+
+cmd_players() {
+  load_server
+  local sub="${1:-list}" name="${2:-}" players ops
+  players="$(param whitelist)"; ops="$(param ops)"
+  case "$sub" in
+    list)
+      say "Players who can join:"
+      if [[ -z "$(list_names "$players")" ]]; then say "  (nobody yet: add someone with  mc players add <name>)"; fi
+      local p
+      while read -r p; do
+        if has_name "$ops" "$p"; then say "  $p  (admin)"; else say "  $p"; fi
+      done < <(list_names "$players") ;;
+    add)
+      valid_player "$name" || die "'$name' is not a Minecraft Java username (3-16 letters, digits, _)"
+      if has_name "$players" "$name"; then say "$name can already join."; return 0; fi
+      put_param whitelist "$(add_name "$players" "$name")"
+      say "Added $name. $(is_running && echo 'They can join within a minute.' || echo 'They can join next time the server starts.')" ;;
+    remove)
+      has_name "$players" "$name" || die "$name is not on the list"
+      put_param whitelist "$(remove_name "$players" "$name")"
+      if has_name "$ops" "$name"; then put_param ops "$(remove_name "$ops" "$name")"; fi
+      say "Removed $name." ;;
+    op)
+      has_name "$players" "$name" || die "add $name first:  mc players add $name"
+      if has_name "$ops" "$name"; then say "$name is already an admin."; return 0; fi
+      put_param ops "$(add_name "$ops" "$name")"
+      say "$name is now an admin." ;;
+    deop)
+      has_name "$ops" "$name" || die "$name is not an admin"
+      put_param ops "$(remove_name "$ops" "$name")"
+      say "$name is no longer an admin." ;;
+    *) die "usage: mc players [list|add|remove|op|deop] <name>" ;;
+  esac
+}
+
+cmd_world() {
+  load_server
+  local sub="${1:-list}"; shift || true
+  local bucket; bucket="$(out BackupBucketName)"
+  case "$sub" in
+    list)
+      local active; active="$(param active-world)"
+      say "Worlds on $SERVER:"
+      printf '  %-28s %-10s %-10s %s\n' "WORLD" "CREATED" "LAST" "LAST PLAYED"
+      local prefixes
+      prefixes="$(awst s3api list-objects-v2 --bucket "$bucket" --prefix "worlds/$SERVER/" --delimiter / \
+        --query 'CommonPrefixes[].Prefix' | tr '\t' '\n' | grep -v '^None$' || true)"
+      local shown=false
+      for pfx in $prefixes; do
+        local id meta created last played mark=""
+        id="$(basename "$pfx")"
+        [[ "$id" == _* ]] && continue
+        meta="$(world_file "$id" WORLD.json)"
+        created="$(printf '%s' "$meta" | json_field createdVersion)"; last="$(printf '%s' "$meta" | json_field lastVersion)"
+        played="$(printf '%s' "$meta" | json_field lastPlayedAt)"
+        [[ "$id" == "$active" ]] && mark="  <- active"
+        printf '  %-28s %-10s %-10s %s%s\n' "$id" "${created:--}" "${last:--}" "${played:-never}" "$mark"
+        shown=true
+      done
+      if ! $shown; then printf '  %-28s %-10s %-10s %s\n' "$active" "-" "-" "never  <- active (created on first start)"; fi ;;
+    new)
+      local name="${1:-}" version=""
+      [[ "${2:-}" == "--version" ]] && version="${3:-}"
+      valid_world_name "$name" || die "world name must be lowercase letters, digits or hyphens (max 24), e.g. survival"
+      require_stopped
+      [[ -n "$version" ]] || version="$(latest_release)"
+      [[ -n "$version" ]] || die "couldn't look up the newest Minecraft version; pass one with --version 26.3"
+      local id="$name-$version"
+      world_exists "$id" && die "world $id already exists. Load it with:  mc world load $id"
+      put_param active-world "$id"; put_param version "$version"; put_param hold-version false; put_param restore-key latest
+      say "Created $id. It will be generated the next time the server starts (mc start)." ;;
+    load)
+      local id="${1:-}" upgrade=false
+      [[ "${2:-}" == "--upgrade" ]] && upgrade=true
+      [[ "$id" =~ ^[a-z][a-z0-9-]*-[0-9]+\.[0-9]+ ]] || die "usage: mc world load <world>   (see: mc world list)"
+      require_stopped
+      world_exists "$id" || die "no world named $id (see: mc world list)"
+      local last; last="$(world_file "$id" WORLD.json | json_field lastVersion)"
+      [[ -n "$last" ]] || last="${id##*-}"
+      put_param active-world "$id"; put_param restore-key latest
+      if $upgrade; then
+        put_param hold-version false
+        say "Loaded $id. It will be upgraded to the newest Minecraft version when the next update check runs."
+        say "Upgrading is one-way: a backup of the old version is kept in its pre-update backups."
+      else
+        put_param version "$last"; put_param hold-version true
+        say "Loaded $id on Minecraft $last. Automatic updates are paused while it is active (mc version hold off to resume)."
+      fi ;;
+    save)
+      local label; label="$(printf '%s' "${*:-}" | tr ' ' '-' | tr -cd 'A-Za-z0-9_-' | cut -c1-40)"
+      local world; world="$(param active-world)"
+      if is_running; then
+        put_param snapshot-request "$(utc_stamp)|${label:-manual}"
+        say "Asked the server to take a backup..."
+        local waited=0
+        while (( waited < 300 )); do
+          [[ "$(param snapshot-request)" == "none" ]] && { say "Saved a permanent backup of $world."; return 0; }
+          printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + POLL_SECONDS ))
+        done
+        echo; die "the server did not confirm the backup within 5 minutes (see: mc logs backup)"
+      else
+        local key; key="$(world_file "$world" LATEST.json | json_field key)"
+        [[ -n "$key" ]] || die "$world has no backups yet (start the server once first)"
+        local version="${key##*_}"; version="${version%.tar.gz}"
+        local dest="worlds/$SERVER/$world/manual/$(utc_stamp)_$version.tar.gz"
+        awst s3api copy-object --bucket "$bucket" --copy-source "$bucket/$key" --key "$dest" \
+          --tagging-directive REPLACE --tagging "snapshot-reason=manual&label=${label:-manual}" >/dev/null
+        say "Saved a permanent copy of $world's latest backup: $dest"
+      fi ;;
+    delete)
+      local id="${1:-}"
+      [[ -n "$id" ]] || die "usage: mc world delete <world>"
+      [[ "$id" == "$(param active-world)" ]] && die "$id is the active world. Load or create another world first."
+      world_exists "$id" || die "no world named $id"
+      confirm "This deletes ALL backups of $id. Its newest backup stays in the trash for 30 days." "$id"
+      local key; key="$(world_file "$id" LATEST.json | json_field key)"
+      if [[ -n "$key" ]]; then
+        awst s3api copy-object --bucket "$bucket" --copy-source "$bucket/$key" \
+          --key "worlds/$SERVER/_trash/$id/$(basename "$key")" >/dev/null
+      fi
+      aws_ s3 rm "s3://$bucket/$(world_prefix "$id")" --recursive --only-show-errors
+      say "Deleted $id." ;;
+    *) die "usage: mc world list|new|load|save|delete" ;;
+  esac
+}
+
+cmd_backups() {
+  load_server
+  local world="${1:-$(param active-world)}"
+  say "Backups of $world (newest last):"
+  aws_ s3 ls "s3://$(out BackupBucketName)/$(world_prefix "$world")" --recursive \
+    | awk '{ printf "  %s %s  %6.1f MB  %s\n", $1, $2, $3/1048576, $4 }' | grep '\.tar\.gz' || say "  (none yet)"
+  say "Restore one with:  mc restore <the worlds/... key>"
+}
+
+cmd_restore() {
+  load_server
+  local key="${1:-}"
+  [[ "$key" == latest || "$key" == worlds/"$SERVER"/*.tar.gz ]] || die "usage: mc restore <key from: mc backups>   (or: mc restore latest)"
+  require_stopped
+  if [[ "$key" != latest ]]; then
+    local world; world="$(printf '%s' "$key" | cut -d/ -f3)"
+    [[ "$world" == "$(param active-world)" ]] || die "that backup belongs to $world. Load it first:  mc world load $world"
+  fi
+  put_param restore-key "$key"
+  say "OK. The next start (mc start) will restore: $key"
+}
+
+cmd_version() {
+  load_server
+  case "${1:-show}" in
+    show)
+      say "Minecraft version: $(param version)"
+      say "Automatic updates: $([[ "$(param hold-version)" == true ]] && echo 'paused' || echo 'on (checked ~20 minutes before each scheduled session)')"
+      local latest; latest="$(latest_release || true)"; [[ -n "$latest" ]] && say "Newest release:    $latest" ;;
+    hold)
+      case "${2:-}" in
+        on)  put_param hold-version true;  say "Automatic updates paused." ;;
+        off) put_param hold-version false; say "Automatic updates resumed." ;;
+        *) die "usage: mc version hold on|off" ;;
+      esac ;;
+    *) die "usage: mc version [hold on|off]" ;;
+  esac
+}
+
+cmd_logs() {
+  load_server
+  local prefix="${1:-minecraft}"
+  aws_ logs tail "$(out LogGroupName)" --follow --since 30m --log-stream-name-prefix "$prefix"
+}
+
+cmd_deploy() {
+  load_server
+  require_stopped
+  command -v docker >/dev/null || die "Docker is needed to deploy (start it with: colima start)"
+  docker info >/dev/null 2>&1 || die "Docker isn't running. Start it with:  colima start"
+  local cdk_dir="$SCRIPT_DIR/../src/CDK"
+  [[ -d "$cdk_dir" ]] || die "deploy must be run from the project folder (src/CDK not found)"
+  (cd "$cdk_dir" && npm ci --silent && npx cdk deploy)
+}
+
+# ------------------------------------------------------------------------------------------------- main
+
+main() {
+  local args=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --server) SERVER="${2:-}"; shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  set -- "${args[@]+"${args[@]}"}"
+  local cmd="${1:-help}"; shift || true
+  case "$cmd" in
+    help|-h|--help) cmd_help ;;
+    setup) cmd_setup "$@" ;;
+    status) cmd_status ;;
+    address) cmd_address ;;
+    start) cmd_start "$@" ;;
+    stop) cmd_stop ;;
+    schedule) cmd_schedule "$@" ;;
+    players|player) cmd_players "$@" ;;
+    world|worlds) cmd_world "$@" ;;
+    backups) cmd_backups "$@" ;;
+    restore) cmd_restore "$@" ;;
+    version) cmd_version "$@" ;;
+    logs) cmd_logs "$@" ;;
+    deploy) cmd_deploy ;;
+    *) echo "Unknown command: $cmd" >&2; echo >&2; cmd_help >&2; exit 64 ;;
+  esac
+}
+
+main "$@"

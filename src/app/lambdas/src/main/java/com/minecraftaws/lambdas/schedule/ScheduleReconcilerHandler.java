@@ -94,16 +94,32 @@ public final class ScheduleReconcilerHandler implements RequestHandler<Map<Strin
 
     Map<String, Object> validate(String yaml) {
         Map<String, Object> out = new LinkedHashMap<>();
+        List<String> errors;
+        List<String> next;
         try {
             ScheduleConfig config = ScheduleParser.parse(yaml);
-            out.put("valid", true);
-            out.put("errors", List.of());
-            out.put("nextSessions", describe(SessionPlanner.sessions(config, clock.instant(), Duration.ofDays(14))));
+            errors = List.of();
+            next = describe(SessionPlanner.sessions(config, clock.instant(), Duration.ofDays(14)));
         } catch (ScheduleValidationException e) {
-            out.put("valid", false);
-            out.put("errors", e.errors());
+            errors = e.errors();
+            next = List.of();
         }
+        out.put("valid", errors.isEmpty());
+        out.put("errors", errors);
+        out.put("nextSessions", next);
+        out.put("report", report(errors, next));
         return out;
+    }
+
+    /**
+     * The same result as base64 plain text ("VALID"/"INVALID", then "ERROR: ..." / "NEXT: ..." lines), so the
+     * bash operator script can read it without a JSON parser.
+     */
+    static String report(List<String> errors, List<String> next) {
+        StringBuilder sb = new StringBuilder(errors.isEmpty() ? "VALID" : "INVALID").append('\n');
+        errors.forEach(e -> sb.append("ERROR: ").append(e.replace('\n', ' ')).append('\n'));
+        next.forEach(n -> sb.append("NEXT: ").append(n).append('\n'));
+        return java.util.Base64.getEncoder().encodeToString(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** e.g. "Fri Nov 27, 7:00 PM - 11:00 PM". */

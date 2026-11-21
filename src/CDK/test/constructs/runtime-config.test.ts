@@ -45,8 +45,8 @@ describe('RuntimeConfig', () => {
     const value = (name: string) => (params[`/minecraft/friends/${name}`].parameters as { Value: string }).Value;
 
     expect(value('schedule')).toBe(fs.readFileSync(SEED_SCHEDULE, 'utf8'));
-    expect(JSON.parse(value('whitelist'))).toEqual([{ name: 'Alice' }, { name: 'Bob' }]);
-    expect(JSON.parse(value('ops'))).toEqual(['Alice']);
+    expect(value('whitelist')).toBe('Alice,Bob');
+    expect(value('ops')).toBe('Alice');
     expect(value('version')).toBe('26.3');
     expect(value('hold-version')).toBe('false');
     expect(value('restore-key')).toBe('latest');
@@ -86,6 +86,12 @@ describe('RuntimeConfig', () => {
       },
       DeletionPolicy: 'Retain',
     });
+  });
+
+  test('empty player lists are stored as "-" (SSM rejects empty strings)', () => {
+    const p = seededParams(synthServer({ players: { allow: [], ops: [] } }).template);
+    expect((p['/minecraft/friends/whitelist'].parameters as { Value: string }).Value).toBe('-');
+    expect((p['/minecraft/friends/ops'].parameters as { Value: string }).Value).toBe('-');
   });
 
   test('defaults to an empty (manual-only) schedule when no file is given', () => {

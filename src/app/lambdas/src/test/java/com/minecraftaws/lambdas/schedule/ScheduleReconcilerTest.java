@@ -187,6 +187,10 @@ class ScheduleReconcilerTest {
         assertThat(ok).containsEntry("valid", true);
         assertThat((List<?>) ok.get("nextSessions")).first().isEqualTo("Sat Nov 28, 8:00 PM - Sun Nov 29, 1:00 AM");
         assertThat(bad).containsEntry("valid", false);
+        String report = new String(java.util.Base64.getDecoder().decode((String) bad.get("report")), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(report).startsWith("INVALID\nERROR: timezone is missing");
+        String okReport = new String(java.util.Base64.getDecoder().decode((String) ok.get("report")), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(okReport).startsWith("VALID\nNEXT: Sat Nov 28, 8:00 PM - Sun Nov 29, 1:00 AM\n");
         verify(ssm, never()).getParameter(any(GetParameterRequest.class));
         verify(scheduler, never()).listSchedules(any(ListSchedulesRequest.class));
     }
