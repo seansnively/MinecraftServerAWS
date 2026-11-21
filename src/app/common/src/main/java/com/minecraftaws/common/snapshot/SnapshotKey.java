@@ -11,12 +11,14 @@ import java.util.regex.Pattern;
 
 /**
  * S3 object key for a world snapshot:
- * {@code worlds/<server>/<reason>/<yyyy-MM-dd'T'HH-mm-ss'Z'>_<mcVersion>.tar.gz}.
+ * {@code worlds/<server>/<world-id>/<reason>/<yyyy-MM-dd'T'HH-mm-ss'Z'>_<mcVersion>.tar.gz}.
+ *
+ * <p>A server holds several worlds (see {@link WorldId}); each has its own snapshots and retention.
  *
  * <p>Timestamps are UTC with dashes instead of colons, so keys sort lexicographically
  * in chronological order and need no URL escaping.
  */
-public record SnapshotKey(String serverName, Reason reason, Instant takenAt, String minecraftVersion)
+public record SnapshotKey(String serverName, WorldId world, Reason reason, Instant takenAt, String minecraftVersion)
         implements Comparable<SnapshotKey> {
 
     /** Why the snapshot was taken; also its S3 sub-prefix and retention class. */
@@ -44,30 +46,38 @@ public record SnapshotKey(String serverName, Reason reason, Instant takenAt, Str
 
     private static final DateTimeFormatter TIMESTAMP =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss'Z'").withZone(ZoneOffset.UTC);
-    private static final Pattern VERSION = Pattern.compile("[A-Za-z0-9.+-]{1,40}");
     private static final Pattern KEY = Pattern.compile(
-            "^" + ROOT + "/([a-z0-9-]+)/(auto|shutdown|pre-update|manual)/"
-                    + "(\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}Z)_(" + VERSION.pattern() + ")"
+            "^" + ROOT + "/([a-z0-9-]+)/(" + WorldId.PATTERN.pattern() + ")/(auto|shutdown|pre-update|manual)/"
+                    + "(\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}Z)_(" + MinecraftVersions.PATTERN.pattern() + ")"
                     + Pattern.quote(SUFFIX) + "$");
 
     public SnapshotKey {
         Objects.requireNonNull(serverName, "serverName");
+        Objects.requireNonNull(world, "world");
         Objects.requireNonNull(reason, "reason");
         Objects.requireNonNull(takenAt, "takenAt");
         Objects.requireNonNull(minecraftVersion, "minecraftVersion");
-        if (!VERSION.matcher(minecraftVersion).matches()) {
-            throw new IllegalArgumentException("Unsupported Minecraft version string: " + minecraftVersion);
-        }
+        MinecraftVersions.requireValid(minecraftVersion);
         takenAt = takenAt.with(java.time.temporal.ChronoField.NANO_OF_SECOND, 0);
     }
 
-    /** The S3 prefix that holds all snapshots of one reason, ending in '/'. */
-    public static String prefix(String serverName, Reason reason) {
-        return ROOT + "/" + serverName + "/" + reason.prefix() + "/";
+    /** The S3 prefix that holds everything for one world, ending in '/'. */
+    public static String worldPrefix(String serverName, WorldId world) {
+        return ROOT + "/" + serverName + "/" + world + "/";
+    }
+
+    /** The S3 prefix that holds one world's snapshots of one reason, ending in '/'. */
+    public static String prefix(String serverName, WorldId world, Reason reason) {
+        return worldPrefix(serverName, world) + reason.prefix() + "/";
     }
 
     public String toKey() {
-        return prefix(serverName, reason) + TIMESTAMP.format(takenAt) + "_" + minecraftVersion + SUFFIX;
+        return prefix(serverName, world, reason) + TIMESTAMP.format(takenAt) + "_" + minecraftVersion + SUFFIX;
+    }
+
+    /** Value of the {@code snapshot-reason} object tag that S3 lifecycle rules match on. */
+    public String reasonTag() {
+        return reason.prefix();
     }
 
     /** Parses a key produced by {@link #toKey()}; empty for anything else in the bucket. */
@@ -76,8 +86,9 @@ public record SnapshotKey(String serverName, Reason reason, Instant takenAt, Str
         if (!m.matches()) {
             return Optional.empty();
         }
-        Instant takenAt = Instant.from(TIMESTAMP.parse(m.group(3)));
-        return Optional.of(new SnapshotKey(m.group(1), Reason.fromPrefix(m.group(2)), takenAt, m.group(4)));
+        Instant takenAt = Instant.from(TIMESTAMP.parse(m.group(4)));
+        return Optional.of(new SnapshotKey(
+                m.group(1), WorldId.parse(m.group(2)), Reason.fromPrefix(m.group(3)), takenAt, m.group(5)));
     }
 
     /** Oldest first. */

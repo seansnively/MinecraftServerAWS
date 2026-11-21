@@ -98,18 +98,19 @@ Layout:
 - [~] 3.2 Construct `MinecraftServer` (L3) in `lib/`, with the app in `bin/`.
 - [x] 3.3 VPC (public subnets only, no NAT, to save cost).
 - [x] 3.4 S3 backup bucket (encrypted, versioning decision, block public access, RETAIN).
-- [ ] 3.5 Persistent volume (EFS, if chosen) with access point and RETAIN.
-- [ ] 3.6 ECS cluster, task definition (server container + backup sidecar), service at desiredCount 0 by default, logs to CloudWatch.
-- [ ] 3.7 Configurable size → CPU/memory plus the JVM `MEMORY` env var.
-- [ ] 3.8 Security group: 25565 open to the world, or to allow-listed IPs; RCON never public.
+- [x] ~~3.5~~ n/a (no EFS; host disk + S3) Persistent volume (EFS, if chosen) with access point and RETAIN.
+- [x] 3.6 ECS cluster, task definition (server container + backup sidecar), service at desiredCount 0 by default, logs to CloudWatch.
+- [x] 3.7 Configurable size → CPU/memory plus the JVM `MEMORY` env var.
+- [x] 3.8 Security group: 25565 open to the world, or to allow-listed IPs; RCON never public.
 - [ ] 3.9 Player allow list → server env/config; update without a redeploy if feasible.
 - [ ] 3.10 Schedule: parse the human-readable config into EventBridge Scheduler start/stop schedules (timezone aware).
 - [ ] 3.11 Start/stop control mechanism (per 1.7).
-- [~] 3.12 DNS/IP publishing (per 1.4).
+- [x] 3.12 DNS/IP publishing (per 1.4).
 - [ ] 3.13 IP allow-list mechanism (per 1.5), if adopted.
 - [ ] 3.14 Pre-open update check plus pre-update backup hook.
 - [~] 3.15 IAM least privilege for every role; RCON secret in Secrets Manager.
 - [~] 3.16 Stack outputs: server address, bucket name, control commands.
+- [ ] 3.21 **Multiple worlds** (decision 18): `active-world` + `snapshot-request` SSM params ✅; tag-based retention ✅; `mc world list/new/load/save/delete` in bash + PowerShell (with 3.11 scripts).
 - [ ] 3.17 Cost guardrails: AWS Budget alert (~$15/mo, email TBD) and a long-running-task alarm. **No idle auto-shutdown** (decision 7).
 - [ ] 3.18 CloudWatch dashboard **Service Health**:
   - server running/desired count, task/instance status
@@ -132,7 +133,15 @@ Layout:
 - [ ] 4.5 Scheduler loop every 15 min (configurable); graceful final backup on SIGTERM.
 - [ ] 4.6 Restore: on startup, if the world is missing/empty, pull the latest snapshot. Also a manual "restore snapshot X" command.
 - [ ] 4.7 Update check: compare the current version vs the Mojang manifest and trigger a backup before updating.
-- [~] 4.8 Container image (Dockerfile) for the Java app, built by CDK assets.
+- [x] 4.8 Container image (Dockerfile) for the Java app, built by CDK assets.
+- [ ] 4.10 **Worlds (Java)**:
+  - `WorldId` ✅ (`<name>-<createdVersion>`); `SnapshotKey` with world segment ✅
+  - `WORLD.json` read/write (created/last version, lastPlayedAt, holdVersion)
+  - restore of the active world; a fresh world when it has no snapshots
+  - per-world downgrade guard
+  - `snapshot-request` polling, manual snapshot with label
+  - the updater only touches the active world and honors its hold
+- [ ] 4.11 **Restore renders whitelist.json / ops.json** from the SSM JSON, resolving names → UUIDs via the Mojang API and caching UUIDs back into SSM.
 - [ ] 4.9 Structured logging, plus metrics if useful (last-backup-age alarm).
 
 ## Phase 5: Testing
@@ -220,3 +229,24 @@ Layout:
   - Outputs: `ServerAddress` (EIP:25565) and `BackupBucketName`.
 - **Design refinement.** The SSM `whitelist` param is a JSON array `[{name, uuid?}]` and `ops` is a JSON array of names. Both are always non-empty strings (SSM rejects ""). The `restore` init container will render `whitelist.json`/`ops.json` into /data, or the task will map them to the itzg env; decide in 3.6/3.9. An empty player list = nobody can join (safe default).
 - Consumers of seeded params must `node.addDependency(param.seed)`. Putting that dependency inside the construct caused a cycle.
+- **2026-11-21: images, compute and the ECS service done** (76 CDK tests, cdk-nag clean; Java 49 tests).
+  - `Images`: the itzg mirror (`assets/minecraft-image`, build arg `ITZG_TAG`, rejects `latest`) and the sidecar, both DockerImageAssets for linux/arm64. The sidecar Dockerfile is multi-stage and compiles with the Gradle wrapper inside Docker.
+  - `Compute`:
+    - **explicit LaunchTemplate**; the default App falls back to a launch *configuration* without the cdk.json flag, which tests caught
+    - m8g ARM AL2023 ECS AMI, IMDSv2, 30 GB gp3 encrypted
+    - ASG 0..1, capacity provider with managed scaling 100% + termination protection
+    - user data: chown /var/lib/minecraft, ECS_CONTAINER_STOP_TIMEOUT=300s, EIP associate with retries, then poweroff on failure (no `exit`, since CDK appends ECS_CLUSTER)
+  - `ServerService`:
+    - host network, restore → minecraft (HEALTHY) → backup
+    - stop timeouts 120/300
+    - VERSION from SSM, RCON from Secrets Manager
+    - whitelist/ops via files (no WHITELIST env)
+    - service desiredCount 0, min 0 / max 100, ECS Exec, circuit breaker without rollback
+    - task role scoped to `worlds/<server>/*` and `/minecraft/<server>/*`
+  - `cdk.context.json`: AZ lookup for the real account (us-east-1a/b). m8g.{medium,large,xlarge} are offered in 1a, 1b, 1c, 1d, 1f (checked 2026-11-21).
+- **Open items to verify at first deploy:**
+  - whether the AL2023 ECS AMI ships the AWS CLI (the script falls back to `dnf install awscli-2`)
+  - that ecs.service starts only after user data finishes
+  - per-container stop timeouts under reverse ordering
+  - whether CFN re-applies DesiredCount=0 on service updates (`mc deploy` will refuse while running anyway)
+  - host-mode task IAM role credentials (`ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST`)

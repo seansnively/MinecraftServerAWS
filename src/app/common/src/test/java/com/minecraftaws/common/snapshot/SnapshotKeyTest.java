@@ -16,33 +16,39 @@ import org.junit.jupiter.params.provider.ValueSource;
 class SnapshotKeyTest {
 
     private static final Instant T = Instant.parse("2026-11-21T19:45:00.123Z");
+    private static final WorldId MAIN = WorldId.parse("main-26.3");
 
     @Test
     void formatsSortableUtcKey() {
-        var key = new SnapshotKey("friends", Reason.AUTO, T, "26.3");
+        var key = new SnapshotKey("friends", MAIN, Reason.AUTO, T, "26.3");
 
-        assertThat(key.toKey()).isEqualTo("worlds/friends/auto/2026-11-21T19-45-00Z_26.3.tar.gz");
+        assertThat(key.toKey()).isEqualTo("worlds/friends/main-26.3/auto/2026-11-21T19-45-00Z_26.3.tar.gz");
+        assertThat(key.reasonTag()).isEqualTo("auto");
     }
 
     @ParameterizedTest
     @EnumSource(Reason.class)
     void roundTripsEveryReason(Reason reason) {
-        var key = new SnapshotKey("friends", reason, T, "26.4-pre1");
+        var key = new SnapshotKey("friends", MAIN, reason, T, "26.4-pre1");
 
         assertThat(SnapshotKey.parse(key.toKey())).contains(key);
     }
 
     @Test
     void preUpdatePrefixUsesHyphen() {
-        assertThat(SnapshotKey.prefix("friends", Reason.PRE_UPDATE)).isEqualTo("worlds/friends/pre-update/");
+        assertThat(SnapshotKey.prefix("friends", MAIN, Reason.PRE_UPDATE)).isEqualTo("worlds/friends/main-26.3/pre-update/");
+        assertThat(SnapshotKey.worldPrefix("friends", MAIN)).isEqualTo("worlds/friends/main-26.3/");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "worlds/friends/LATEST.json",
-            "worlds/friends/auto/2026-11-21T19-45-00Z_26.3.zip",
-            "worlds/friends/other/2026-11-21T19-45-00Z_26.3.tar.gz",
-            "worlds/friends/auto/2026-11-21T19:45:00Z_26.3.tar.gz",
+            "worlds/friends/main-26.3/LATEST.json",
+            "worlds/friends/main-26.3/WORLD.json",
+            "worlds/friends/main-26.3/auto/2026-11-21T19-45-00Z_26.3.zip",
+            "worlds/friends/main-26.3/other/2026-11-21T19-45-00Z_26.3.tar.gz",
+            "worlds/friends/main-26.3/auto/2026-11-21T19:45:00Z_26.3.tar.gz",
+            "worlds/friends/auto/2026-11-21T19-45-00Z_26.3.tar.gz",
+            "worlds/friends/_trash/main-26.3/auto/2026-11-21T19-45-00Z_26.3.tar.gz",
             "something/else"
     })
     void ignoresForeignKeys(String key) {
@@ -51,8 +57,8 @@ class SnapshotKeyTest {
 
     @Test
     void sortsOldestFirstAndMatchesLexicalKeyOrder() {
-        var newer = new SnapshotKey("friends", Reason.AUTO, T.plusSeconds(900), "26.3");
-        var older = new SnapshotKey("friends", Reason.AUTO, T, "26.3");
+        var newer = new SnapshotKey("friends", MAIN, Reason.AUTO, T.plusSeconds(900), "26.3");
+        var older = new SnapshotKey("friends", MAIN, Reason.AUTO, T, "26.3");
         List<SnapshotKey> keys = new ArrayList<>(List.of(newer, older));
 
         Collections.sort(keys);
@@ -62,8 +68,16 @@ class SnapshotKeyTest {
     }
 
     @Test
+    void worldUpgradedToNewerVersionKeepsItsIdButRecordsSnapshotVersion() {
+        var key = new SnapshotKey("friends", MAIN, Reason.AUTO, T, "26.4");
+
+        assertThat(key.toKey()).isEqualTo("worlds/friends/main-26.3/auto/2026-11-21T19-45-00Z_26.4.tar.gz");
+        assertThat(SnapshotKey.parse(key.toKey())).contains(key);
+    }
+
+    @Test
     void rejectsUnsafeVersionStrings() {
-        assertThatThrownBy(() -> new SnapshotKey("friends", Reason.AUTO, T, "../../etc"))
+        assertThatThrownBy(() -> new SnapshotKey("friends", MAIN, Reason.AUTO, T, "../../etc"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

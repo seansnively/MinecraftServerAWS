@@ -28,12 +28,14 @@ describe('RuntimeConfig', () => {
   const { template } = synthServer();
   const params = seededParams(template);
 
-  test('seeds all six runtime parameters under /minecraft/<server>/', () => {
+  test('seeds all eight runtime parameters under /minecraft/<server>/', () => {
     expect(Object.keys(params).sort()).toEqual([
+      '/minecraft/friends/active-world',
       '/minecraft/friends/hold-version',
       '/minecraft/friends/ops',
       '/minecraft/friends/restore-key',
       '/minecraft/friends/schedule',
+      '/minecraft/friends/snapshot-request',
       '/minecraft/friends/version',
       '/minecraft/friends/whitelist',
     ]);
@@ -48,6 +50,8 @@ describe('RuntimeConfig', () => {
     expect(value('version')).toBe('26.3');
     expect(value('hold-version')).toBe('false');
     expect(value('restore-key')).toBe('latest');
+    expect(value('active-world')).toBe('main-26.3');
+    expect(value('snapshot-request')).toBe('none');
   });
 
   test('parameters are written once and never overwritten or deleted', () => {
@@ -62,11 +66,12 @@ describe('RuntimeConfig', () => {
   });
 
   test('seed Lambda may only PutParameter on this server\'s parameters', () => {
-    const statements = Object.values(template.findResources('AWS::IAM::Policy'))
-      .flatMap((p) => p.Properties.PolicyDocument.Statement as Array<{ Action: unknown; Resource: unknown }>)
-      .filter((s) => s.Action === 'ssm:PutParameter');
+    const seedPolicies = Object.entries(template.findResources('AWS::IAM::Policy'))
+      .filter(([logicalId]) => logicalId.includes('SeedCustomResourcePolicy'));
+    const statements = seedPolicies
+      .flatMap(([, p]) => p.Properties.PolicyDocument.Statement as Array<{ Action: unknown; Resource: unknown }>);
 
-    expect(statements).toHaveLength(6);
+    expect(statements).toHaveLength(8);
     for (const s of statements) {
       expect(s.Resource).not.toBe('*');
       expect(JSON.stringify(s.Resource)).toMatch(/:parameter\/minecraft\/friends\/[a-z-]+"/);

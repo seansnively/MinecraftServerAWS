@@ -113,6 +113,8 @@ export function paramPrefix(serverName: string): string {
  * | version        | Minecraft release id, e.g. `26.3` (moved by the updater)     |
  * | hold-version   | `true` / `false`: freeze updates                              |
  * | restore-key    | `latest` or an S3 key to restore on next start                |
+ * | active-world   | world id `<name>-<created version>`, e.g. `main-26.3`         |
+ * | snapshot-request | `none` or a request id; the running sidecar takes a manual snapshot |
  */
 export class RuntimeConfig extends Construct {
   public readonly schedule: SeededParameter;
@@ -121,6 +123,8 @@ export class RuntimeConfig extends Construct {
   public readonly version: SeededParameter;
   public readonly holdVersion: SeededParameter;
   public readonly restoreKey: SeededParameter;
+  public readonly activeWorld: SeededParameter;
+  public readonly snapshotRequest: SeededParameter;
   public readonly rconSecret: secretsmanager.Secret;
 
   constructor(scope: Construct, id: string, props: RuntimeConfigProps) {
@@ -135,6 +139,8 @@ export class RuntimeConfig extends Construct {
     this.version = p('Version', 'version', props.initialVersion, 'Pinned Minecraft version; moved by the pre-open updater');
     this.holdVersion = p('HoldVersion', 'hold-version', 'false', 'true = skip automatic updates. Edit with: mc version hold');
     this.restoreKey = p('RestoreKey', 'restore-key', 'latest', 'Snapshot to restore on next start (latest or an S3 key). Edit with: mc restore');
+    this.activeWorld = p('ActiveWorld', 'active-world', `main-${props.initialVersion}`, 'World loaded on next start (<name>-<created version>). Edit with: mc world new/load');
+    this.snapshotRequest = p('SnapshotRequest', 'snapshot-request', 'none', 'Set by mc world save; the running server takes a manual snapshot');
 
     this.rconSecret = new secretsmanager.Secret(this, 'RconPassword', {
       secretName: `minecraft/${props.serverName}/rcon`,
@@ -150,6 +156,6 @@ export class RuntimeConfig extends Construct {
 
   /** All seeded parameters (for granting read access). */
   public get parameters(): SeededParameter[] {
-    return [this.schedule, this.whitelist, this.ops, this.version, this.holdVersion, this.restoreKey];
+    return [this.schedule, this.whitelist, this.ops, this.version, this.holdVersion, this.restoreKey, this.activeWorld, this.snapshotRequest];
   }
 }

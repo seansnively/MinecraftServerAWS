@@ -21,6 +21,10 @@ Source of analysis: `research.md`. Decision numbers match its "Key decisions to 
 | 15 | Operator scripts | Both bash (`mc`) and PowerShell (`mc.ps1`), feature-identical | ✅ Confirmed by user | 2026-11-21 |
 | 16 | Manual on/off | `mc start/stop/status`, SSM console runbooks, and Claude capabilities, all setting the service desiredCount. The schedule only acts at its own times. | ✅ Confirmed | 2026-11-21 |
 | 17 | Stack layout | Single stack; stateful resources (S3, EIP, SSM params, secret) are RETAIN | ✅ Claude's call | 2026-11-21 |
+| 18 | Multiple worlds | Several worlds per server, one active. World id `<name>-<createdVersion>`; per-world S3 prefix, WORLD.json, retention, version hold. `mc world list/new/load/save/delete`. | ✅ Requested by user | 2026-11-21 |
+| 19 | EIP attach | User data on the instance associates the EIP before the ECS agent starts. **Replaces** the lifecycle-hook Lambda, so there's no `EipAttacher` Lambda. | ✅ Claude's call | 2026-11-21 |
+| 20 | Final snapshot ordering | `backup` (dependent) stops first and takes the final snapshot over RCON (kick, save-off, flush) while `minecraft` is still up | ✅ Claude's call | 2026-11-21 |
+| 21 | Java image build | Multi-stage Dockerfile runs the Gradle wrapper inside Docker, so `cdk deploy` builds everything with no separate Gradle step | ✅ Claude's call | 2026-11-21 |
 
 ## Notes
 - **Cost dashboard data sources.**

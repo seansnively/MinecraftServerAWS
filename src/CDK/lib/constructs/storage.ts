@@ -15,14 +15,25 @@ export function worldPrefix(serverName: string): string {
   return `worlds/${serverName}/`;
 }
 
+/** S3 object tag that the sidecar sets on every snapshot; lifecycle rules match on it. */
+export const REASON_TAG = 'snapshot-reason';
+
+/** Days a deleted world's last snapshot stays in `_trash/`. */
+export const TRASH_DAYS = 30;
+
 /**
- * The world's system of record. Layout (written by the Java sidecar):
+ * System of record for all worlds on a server. Layout (written by the Java sidecar):
  *
- *   worlds/<server>/auto/        newest N kept by code (15-min snapshots)
- *   worlds/<server>/shutdown/    expired by lifecycle after keepShutdownDays
- *   worlds/<server>/pre-update/  expired by lifecycle after keepPreUpdateDays
- *   worlds/<server>/manual/      kept forever
- *   worlds/<server>/LATEST.json  pointer to the newest verified snapshot
+ *   worlds/<server>/<world-id>/WORLD.json        world metadata (created/last version, hold)
+ *   worlds/<server>/<world-id>/LATEST.json       pointer to the newest verified snapshot
+ *   worlds/<server>/<world-id>/auto/...          newest N kept by code (15-min snapshots)
+ *   worlds/<server>/<world-id>/shutdown/...      tag snapshot-reason=shutdown,   expires after keepShutdownDays
+ *   worlds/<server>/<world-id>/pre-update/...    tag snapshot-reason=pre-update, expires after keepPreUpdateDays
+ *   worlds/<server>/<world-id>/manual/...        kept forever
+ *   worlds/<server>/_trash/<world-id>/...        last snapshot of a deleted world, expires after 30 days
+ *
+ * World ids are `<name>-<created version>`, e.g. `main-26.3`. Because lifecycle prefixes can't
+ * wildcard the world id, retention matches on the `snapshot-reason` object tag instead.
  */
 export class Storage extends Construct {
   public readonly bucket: s3.Bucket;
@@ -45,8 +56,19 @@ export class Storage extends Construct {
           abortIncompleteMultipartUploadAfter: cdk.Duration.days(1),
           expiredObjectDeleteMarker: true,
         },
-        { id: 'expire-shutdown', prefix: `${root}shutdown/`, expiration: cdk.Duration.days(props.keepShutdownDays) },
-        { id: 'expire-pre-update', prefix: `${root}pre-update/`, expiration: cdk.Duration.days(props.keepPreUpdateDays) },
+        {
+          id: 'expire-shutdown',
+          prefix: root,
+          tagFilters: { [REASON_TAG]: 'shutdown' },
+          expiration: cdk.Duration.days(props.keepShutdownDays),
+        },
+        {
+          id: 'expire-pre-update',
+          prefix: root,
+          tagFilters: { [REASON_TAG]: 'pre-update' },
+          expiration: cdk.Duration.days(props.keepPreUpdateDays),
+        },
+        { id: 'expire-trash', prefix: `${root}_trash/`, expiration: cdk.Duration.days(TRASH_DAYS) },
       ],
     });
     cdk.Validations.of(this.bucket).acknowledge({

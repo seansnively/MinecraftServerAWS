@@ -3,8 +3,11 @@ import * as cdk from 'aws-cdk-lib/core';
 import { Construct } from 'constructs';
 import { parse as parseYaml } from 'yaml';
 import { resolveSize, ServerSize, SizePreset } from './config/sizes';
+import { Compute } from './constructs/compute';
+import { Images } from './constructs/images';
 import { MINECRAFT_PORT, Network } from './constructs/network';
 import { RuntimeConfig } from './constructs/runtime-config';
+import { ServerService } from './constructs/server-service';
 import { Storage } from './constructs/storage';
 
 /** Pinned itzg/minecraft-server build (mirrored into our ECR at deploy time). */
@@ -79,8 +82,8 @@ export interface MinecraftServerProps {
  * A scheduled, allow-listed, auto-updating vanilla Minecraft Java server on ECS (EC2, ARM),
  * with a fixed Elastic IP and S3 world snapshots.
  *
- * Built incrementally in Phase 3 (see claude/notes/design.md): network, storage and runtime
- * config are in place; compute, task, scheduling, control and monitoring follow.
+ * Built incrementally in Phase 3 (see claude/notes/design.md): network, storage, runtime config,
+ * images, compute and the ECS service are in place; scheduling, control and monitoring follow.
  */
 export class MinecraftServer extends Construct {
   public readonly serverName: string;
@@ -90,6 +93,9 @@ export class MinecraftServer extends Construct {
   public readonly network: Network;
   public readonly storage: Storage;
   public readonly config: RuntimeConfig;
+  public readonly images: Images;
+  public readonly compute: Compute;
+  public readonly server: ServerService;
 
   constructor(scope: Construct, id: string, props: MinecraftServerProps) {
     super(scope, id);
@@ -123,11 +129,38 @@ export class MinecraftServer extends Construct {
       initialVersion: this.minecraft.initialVersion,
     });
 
+    this.images = new Images(this, 'Images', { itzgTag: this.minecraft.imageTag });
+    this.compute = new Compute(this, 'Compute', {
+      serverName: props.serverName,
+      vpc: this.network.vpc,
+      securityGroup: this.network.securityGroup,
+      elasticIp: this.network.elasticIp,
+      size: this.size,
+    });
+    this.server = new ServerService(this, 'Server', {
+      serverName: props.serverName,
+      compute: this.compute,
+      images: this.images,
+      bucket: this.storage.bucket,
+      config: this.config,
+      size: this.size,
+      game: {
+        difficulty: props.minecraft?.difficulty ?? 'normal',
+        motd: props.minecraft?.motd ?? 'A Minecraft Server',
+        maxPlayers: props.minecraft?.maxPlayers ?? 10,
+        serverProperties: props.minecraft?.serverProperties ?? {},
+      },
+      backups: this.backups,
+    });
+
     new cdk.CfnOutput(this, 'ServerAddress', {
       description: 'Address players add in Minecraft (Multiplayer > Add Server)',
       value: cdk.Fn.join(':', [this.network.elasticIp.attrPublicIp, `${MINECRAFT_PORT}`]),
     });
     new cdk.CfnOutput(this, 'BackupBucketName', { value: this.storage.bucket.bucketName });
+    new cdk.CfnOutput(this, 'ClusterName', { value: this.compute.cluster.clusterName });
+    new cdk.CfnOutput(this, 'ServiceName', { value: this.server.service.serviceName });
+    new cdk.CfnOutput(this, 'LogGroupName', { value: this.server.logGroup.logGroupName });
 
     cdk.Tags.of(this).add('project', 'minecraft-server');
     cdk.Tags.of(this).add('minecraft:server', props.serverName);

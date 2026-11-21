@@ -27,21 +27,29 @@ describe('Storage', () => {
     });
   });
 
-  test('shutdown and pre-update snapshots expire after 60 days by default; auto/ is left to code', () => {
+  test('shutdown and pre-update snapshots (any world) expire after 60 days by tag; auto/ is left to code', () => {
     const bucket = Object.values(template.findResources('AWS::S3::Bucket'))[0];
     const rules = bucket.Properties.LifecycleConfiguration.Rules as Array<Record<string, unknown>>;
 
     expect(rules).toEqual(expect.arrayContaining([
-      expect.objectContaining({ Id: 'expire-shutdown', Prefix: 'worlds/friends/shutdown/', ExpirationInDays: 60, Status: 'Enabled' }),
-      expect.objectContaining({ Id: 'expire-pre-update', Prefix: 'worlds/friends/pre-update/', ExpirationInDays: 60, Status: 'Enabled' }),
+      expect.objectContaining({
+        Id: 'expire-shutdown', Prefix: 'worlds/friends/', ExpirationInDays: 60, Status: 'Enabled',
+        TagFilters: [{ Key: 'snapshot-reason', Value: 'shutdown' }],
+      }),
+      expect.objectContaining({
+        Id: 'expire-pre-update', Prefix: 'worlds/friends/', ExpirationInDays: 60, Status: 'Enabled',
+        TagFilters: [{ Key: 'snapshot-reason', Value: 'pre-update' }],
+      }),
+      expect.objectContaining({ Id: 'expire-trash', Prefix: 'worlds/friends/_trash/', ExpirationInDays: 30 }),
       expect.objectContaining({
         Id: 'expire-noncurrent-versions',
         NoncurrentVersionExpiration: { NoncurrentDays: 7 },
         AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
       }),
     ]));
-    expect(JSON.stringify(rules)).not.toContain('/auto/');
-    expect(JSON.stringify(rules)).not.toContain('/manual/');
+    const text = JSON.stringify(rules);
+    expect(text).not.toMatch(/"(auto|manual)"/);
+    expect(text).not.toContain('/auto/');
   });
 
   test('retention days are configurable', () => {

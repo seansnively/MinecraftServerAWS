@@ -1,4 +1,4 @@
-// Lambda functions (java25 runtime, arm64): schedule reconciler and EIP attacher.
+// Lambda functions (java25 runtime, arm64): schedule reconciler (and later the cost widget).
 plugins {
     id("mc.java-conventions")
     id("com.gradleup.shadow")
@@ -9,8 +9,6 @@ dependencies {
     implementation(libs.lambda.core)
     implementation(libs.lambda.events)
     implementation(libs.awssdk.scheduler)
-    implementation(libs.awssdk.ec2)
-    implementation(libs.awssdk.autoscaling)
     implementation(libs.awssdk.sns)
     implementation(libs.jackson.yaml)
     runtimeOnly(libs.logback.classic)

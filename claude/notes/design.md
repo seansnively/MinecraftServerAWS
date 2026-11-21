@@ -1,6 +1,6 @@
 # Design: Minecraft Server on AWS (Phase 2)
 
-Status: **DRAFT, for user review.** Inputs: `research.md` (analysis) and `decisions.md` (confirmed choices).
+Status: **Approved 2026-11-21**, with later refinements marked *(rev)*. Inputs: `research.md` (analysis) and `decisions.md` (confirmed choices).
 Region: us-east-1. Timezone: America/New_York. Edition: Java Edition, vanilla. Players: 6–8, ~4 h/week.
 
 ---
@@ -16,13 +16,13 @@ Region: us-east-1. Timezone: America/New_York. Edition: Java Edition, vanilla. P
 │  exposed.                                                                                         │
 │                                                                                                   │
 │  Auto Scaling group: min 0 / max 1, m8g.large on-demand, AL2023 ECS-optimized ARM, gp3 30 GB      │
-│   └─ EC2 instance (exists only while the server is "on"); EIP attached at launch                  │
+│   └─ EC2 instance (exists only while the server is "on"); user data attaches EIP before ECS starts│
 │       └─ ECS task (host network mode)                                                             │
 │           ├─ ① restore   (Java 25, init container)   S3 → /data/world, then exits                 │
 │           ├─ ② minecraft (itzg/minecraft-server, pinned tag)   depends on restore SUCCESS         │
 │           └─ ③ backup    (Java 25 sidecar)            depends on minecraft HEALTHY                │
 │                 every 15 min: RCON save-off → save-all flush → tar.gz → S3 → save-on              │
-│                 on SIGTERM:   final shutdown snapshot after minecraft exits                       │
+│                 on SIGTERM:   kick, save-off, flush, final snapshot (before minecraft stops)      │
 │                 every 1 min:  publish players-online / tick-time / backup-age metrics             │
 └───────────────────────────────────────────────────────────────────────────────────────────────────┘
 
@@ -31,10 +31,9 @@ Control plane (runs without the server):
                                                                            ├─ T-20 min: Updater (Fargate task, Java)
                                                                            ├─ T-10 min: ECS service desiredCount=1
                                                                            └─ close:    ECS service desiredCount=0
-  ASG launch lifecycle hook ──▶ EIP-attach Lambda ──▶ associate EIP, then complete the hook
   Operator: ./mc start|stop|status|players|schedule|backups|restore  (AWS CLI wrappers)
   SSM Automation runbooks "Minecraft-Start" / "Minecraft-Stop" (console button)
-  S3 bucket (retained): worlds/<name>/{auto,shutdown,pre-update,manual}/ + LATEST.json
+  S3 bucket (retained): worlds/<server>/<world-id>/{auto,shutdown,pre-update,manual}/ + WORLD.json + LATEST.json
   CloudWatch: "Minecraft-Health" and "Minecraft-Costs" dashboards, alarms → SNS email; AWS Budget
 ```
 
@@ -65,7 +64,7 @@ How manual control interacts with the schedule (the schedule only acts at its ow
 ### Start sequence (scheduled)
 
 1. **T-20 min.** The updater checks Mojang's manifest. If a newer release exists, it copies `LATEST` to `pre-update/` and then bumps the SSM `version` parameter.
-2. **T-10 min.** The service is set to desiredCount=1. The ASG scales 0→1, the lifecycle hook attaches the EIP, and the ECS agent registers. Then:
+2. **T-10 min.** The service is set to desiredCount=1. The ASG scales 0→1. User data associates the EIP, *then* the ECS agent starts and registers. Then:
    1. `restore` pulls the latest snapshot.
    2. `minecraft` starts. It downloads the server jar if the version changed and upgrades the world.
    3. It reports healthy.
@@ -74,12 +73,60 @@ How manual control interacts with the schedule (the schedule only acts at its ow
 
 The cold start (instance boot → healthy) is estimated at 3–6 min. The 10-minute lead is configurable and gets tuned after measuring.
 
-### Stop sequence
+### Stop sequence *(rev)*
+
+ECS stops containers in **reverse dependency order**. `backup` depends on `minecraft`, so `backup` receives SIGTERM **first**, while the server is still up:
 
 1. desiredCount=0, and ECS stops the task.
-2. `minecraft` gets SIGTERM, runs `stop` (which saves fully) and exits. It has a 120 s stop timeout.
-3. `backup` gets SIGTERM, archives the quiescent world to `shutdown/`, updates `LATEST.json` and exits. It has a 300 s stop timeout.
+2. `backup` gets SIGTERM and takes the final shutdown snapshot over RCON (stop timeout 300 s):
+   1. Announce, then `kick @a`.
+   2. `save-off`, then `save-all flush`.
+   3. Archive, upload to `shutdown/`, update `LATEST.json`.
+   4. Exit, deliberately leaving `save-off` on, so nothing changes after the snapshot.
+3. `minecraft` gets SIGTERM, runs `stop` and exits (stop timeout 120 s).
 4. The task stops. The capacity provider scales the ASG to 0 and the instance terminates. The EIP stays allocated to the account.
+
+The research report assumed the opposite order. This order is better: the final snapshot is consistent by construction, and the server just saved. To verify in the end-to-end test (TASKS 5.6): whether each container gets its own full stop timeout.
+
+### EIP attach *(rev: replaces the Lambda + lifecycle hook)*
+
+The launch template's user data runs `aws ec2 associate-address --allocation-id <eip> --instance-id <self> --allow-reassociation`, with retries, before the ECS agent starts. The ECS-optimized AMI orders `ecs.service` after cloud-init.
+
+So the task never starts on the temporary auto-assigned IP, and image pulls aren't cut off by the address switch. If association fails after the retries, the instance powers off and the ASG replaces it.
+
+The instance role may associate **only this allocation**, and only to instances tagged `minecraft:server=<name>`.
+
+## 1a. Multiple worlds per server *(rev, user request 2026-11-21)*
+
+One server can hold several worlds, and exactly one is **active**. Typical use: when a new Minecraft version comes out, start a fresh world on it and keep the old one.
+
+**World id = `<name>-<version it was created on>`**, e.g. `main-26.3`, `skyblock-26.4`.
+- `<name>` is lowercase letters, digits and hyphens. The version is appended automatically.
+- Each snapshot key also records the version it was saved with, so the version history is visible in S3.
+
+S3 layout:
+```
+worlds/<server>/<world-id>/WORLD.json      { name, createdVersion, lastVersion, createdAt, lastPlayedAt, holdVersion }
+worlds/<server>/<world-id>/LATEST.json     pointer to newest verified snapshot of this world
+worlds/<server>/<world-id>/{auto,shutdown,pre-update,manual}/<UTC ts>_<mcVersion>.tar.gz
+```
+Retention is per world: the newest 4 `auto/` (by code), and `shutdown/`/`pre-update/` for 60 days. Lifecycle rules match on the object tag `snapshot-reason`, because prefixes can't wildcard the world id.
+
+The SSM parameter **`active-world`** holds the active world id, seeded as `main-<initialVersion>`.
+
+| Command (bash `mc` / PowerShell `mc.ps1`) | What it does |
+|---|---|
+| `mc world list` | All worlds: id, created/last version, last played, newest snapshot, size; marks the active one |
+| `mc world new <name> [--version X]` | Creates `<name>-<X>` (default X = latest release). Makes it active. Pins `version` to X. The next start generates a fresh world |
+| `mc world load <world-id> [--upgrade]` | Makes an existing world active. By default it stays on its own `lastVersion`, and automatic updates are paused while it is active (`holdVersion`). `--upgrade` lets it follow updates. Upgrading is one-way, and the command warns |
+| `mc world save [label]` | While running: takes a `manual/` snapshot now (kept forever), optionally labelled. While stopped: copies the newest snapshot to `manual/` |
+| `mc world delete <world-id>` | Removes a non-active world's snapshots after a typed confirmation. Its newest snapshot is copied to `worlds/<server>/_trash/` (expires after 30 days) |
+
+Rules:
+- `load` and `new` require the server to be **stopped**. The scripts offer to stop it: final snapshot, switch, then optionally start.
+- The **updater** only upgrades the *active* world, and only if its `holdVersion` is false. The pre-update backup goes into that world's `pre-update/`. `WORLD.json.lastVersion` is updated by the sidecar on each successful snapshot.
+- The **downgrade guard** applies per world: the restore refuses to start a world on a version older than its `lastVersion`.
+- How a running sidecar learns about `mc world save`: it polls the SSM parameter `snapshot-request` every minute. That avoids needing ECS Exec / Session Manager on the operator's computer.
 
 ---
 
@@ -159,6 +206,8 @@ Changing size means editing `server.yaml` and running `./mc deploy`. This takes 
 | Minecraft version | `/minecraft/<name>/version` | The updater (or `./mc version pin <v>`) | Next start |
 | Hold updates | `/minecraft/<name>/hold-version` | `./mc version hold on\|off` | Next update check |
 | Restore target | `/minecraft/<name>/restore-key` | `./mc restore <snapshot>` | Next start (then cleared) |
+| Active world *(rev)* | `/minecraft/<name>/active-world` | `./mc world new/load` | Next start |
+| Snapshot request *(rev)* | `/minecraft/<name>/snapshot-request` | `./mc world save` | Within ~1 min while running |
 | RCON password | Secrets Manager `minecraft/<name>/rcon` | generated, never shown | n/a |
 
 ---
@@ -236,9 +285,8 @@ One Gradle multi-module build targeting Java 25 (toolchain). Dependencies:
 | `BackupLoop` | Scheduler loop (15 min, configurable). Skips when empty and unchanged. SIGTERM → final shutdown snapshot | `BackupLoop`, `ShutdownHook` |
 | `MetricsPublisher` | Every minute, publish via EMF logs (free-ish): `PlayersOnline` (RCON `list`), `TickTimeMs` (RCON `tick query`), `LastBackupAgeSeconds`, `BackupSuccess/Failure`, `ServerUp` | `MetricsPublisher` |
 | `ScheduleReconciler` (Lambda) | Parse + validate the schedule YAML → desired schedules → diff against the Scheduler group → apply | `ScheduleParser`, `ScheduleReconciler` |
-| `EipAttacher` (Lambda) | On ASG launch lifecycle hook: associate the EIP with the instance, then complete the lifecycle action | `EipAttacher` |
 
-S3 keys: `worlds/<name>/<reason>/<UTC yyyy-MM-ddTHH-mm-ssZ>_<mcVersion>.tar.gz`, where reason is `auto|shutdown|pre-update|manual`.
+S3 keys *(rev)*: `worlds/<server>/<world-id>/<reason>/<UTC yyyy-MM-ddTHH-mm-ssZ>_<mcVersion>.tar.gz`, where reason is `auto|shutdown|pre-update|manual`. Objects are tagged `snapshot-reason=<reason>`.
 
 Retention:
 - `auto/` keeps the newest 4, enforced in code after each successful upload.
