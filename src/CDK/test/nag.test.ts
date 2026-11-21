@@ -3,12 +3,12 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import { AwsSolutionsChecks } from 'cdk-nag';
 import { parseServerConfig } from '../lib/config/server-config';
 import { MinecraftStack } from '../lib/minecraft-stack';
-import { TEST_ENV } from './helpers';
+import { NO_BUNDLING, TEST_ENV } from './helpers';
 
 /** The whole stack must pass cdk-nag AwsSolutions; every exception needs an explicit acknowledgement. */
 describe('cdk-nag AwsSolutions', () => {
   function appWithNag(): cdk.App {
-    const app = new cdk.App();
+    const app = new cdk.App({ context: NO_BUNDLING });
     cdk.Validations.of(app).addPlugins(new AwsSolutionsChecks(app));
     return app;
   }

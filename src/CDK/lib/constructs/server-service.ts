@@ -56,7 +56,6 @@ export class ServerService extends Construct {
   constructor(scope: Construct, id: string, props: ServerServiceProps) {
     super(scope, id);
     const { config, size } = props;
-    const prefix = paramPrefix(props.serverName);
 
     this.logGroup = new logs.LogGroup(this, 'Logs', {
       logGroupName: `/minecraft/${props.serverName}`,
@@ -68,7 +67,7 @@ export class ServerService extends Construct {
       assumedBy: new iam.ServicePrincipal('ecs-tasks.amazonaws.com'),
       description: `Minecraft ${props.serverName} task (restore/backup sidecar)`,
     });
-    grantTaskPermissions(this.taskRole, props);
+    grantWorldAccess(this.taskRole, props.serverName, props.bucket, ['restore-key', 'snapshot-request']);
 
     this.taskDefinition = new ecs.Ec2TaskDefinition(this, 'Task', {
       networkMode: ecs.NetworkMode.HOST,
@@ -84,17 +83,7 @@ export class ServerService extends Construct {
       this.taskDefinition.node.addDependency(p.seed);
     }
 
-    const sidecarEnv: Record<string, string> = {
-      SERVER_NAME: props.serverName,
-      BUCKET: props.bucket.bucketName,
-      PARAM_PREFIX: prefix,
-      AWS_REGION: cdk.Stack.of(this).region,
-      DATA_DIR: DATA_MOUNT,
-      RCON_HOST: '127.0.0.1',
-      RCON_PORT: `${RCON_PORT}`,
-      BACKUP_INTERVAL_MINUTES: `${props.backups.intervalMinutes}`,
-      KEEP_AUTO: `${props.backups.keepAuto}`,
-    };
+    const sidecarEnv = sidecarEnvironment(this, props.serverName, props.bucket, props.backups);
     const logging = (streamPrefix: string) => ecs.LogDrivers.awsLogs({ logGroup: this.logGroup, streamPrefix });
     const mount = (container: ecs.ContainerDefinition) =>
       container.addMountPoints({ sourceVolume: 'data', containerPath: DATA_MOUNT, readOnly: false });
@@ -195,34 +184,58 @@ export function minecraftEnvironment(size: SizePreset, game: GameSettings): Reco
   };
 }
 
-function grantTaskPermissions(role: iam.Role, props: ServerServiceProps): void {
+/** Environment shared by every mode of the Java sidecar image. */
+export function sidecarEnvironment(
+  scope: Construct,
+  serverName: string,
+  bucket: s3.IBucket,
+  backups: { readonly intervalMinutes: number; readonly keepAuto: number },
+): Record<string, string> {
+  return {
+    SERVER_NAME: serverName,
+    BUCKET: bucket.bucketName,
+    PARAM_PREFIX: paramPrefix(serverName),
+    AWS_REGION: cdk.Stack.of(scope).region,
+    DATA_DIR: DATA_MOUNT,
+    RCON_HOST: '127.0.0.1',
+    RCON_PORT: `${RCON_PORT}`,
+    BACKUP_INTERVAL_MINUTES: `${backups.intervalMinutes}`,
+    KEEP_AUTO: `${backups.keepAuto}`,
+  };
+}
+
+/**
+ * Read/write this server's worlds in S3, read its SSM settings, and update only the listed SSM parameters.
+ */
+export function grantWorldAccess(role: iam.IRole, serverName: string, bucket: s3.IBucket, writableParams: string[]): void {
   const stack = cdk.Stack.of(role);
-  const root = worldPrefix(props.serverName);
-  const prefix = paramPrefix(props.serverName);
+  const root = worldPrefix(serverName);
+  const prefix = paramPrefix(serverName);
 
   // Snapshots, WORLD.json, LATEST.json, _trash: this server's prefix only.
-  role.addToPolicy(new iam.PolicyStatement({
+  role.addToPrincipalPolicy(new iam.PolicyStatement({
     actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject', 's3:GetObjectTagging', 's3:PutObjectTagging',
       's3:AbortMultipartUpload', 's3:GetObjectAttributes'],
-    resources: [props.bucket.arnForObjects(`${root}*`)],
+    resources: [bucket.arnForObjects(`${root}*`)],
   }));
-  role.addToPolicy(new iam.PolicyStatement({
+  role.addToPrincipalPolicy(new iam.PolicyStatement({
     actions: ['s3:ListBucket'],
-    resources: [props.bucket.bucketArn],
+    resources: [bucket.bucketArn],
     conditions: { StringLike: { 's3:prefix': [`${root}*`] } },
   }));
   const paramArn = (name: string) => stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName: `${prefix.slice(1)}/${name}` });
-  role.addToPolicy(new iam.PolicyStatement({
+  role.addToPrincipalPolicy(new iam.PolicyStatement({
     actions: ['ssm:GetParameter', 'ssm:GetParameters', 'ssm:GetParametersByPath'],
     resources: [paramArn('*')],
   }));
-  // The sidecar resets one-shot requests and records the version a world was last saved with.
-  role.addToPolicy(new iam.PolicyStatement({
-    actions: ['ssm:PutParameter'],
-    resources: [paramArn('restore-key'), paramArn('snapshot-request')],
-  }));
+  if (writableParams.length > 0) {
+    role.addToPrincipalPolicy(new iam.PolicyStatement({
+      actions: ['ssm:PutParameter'],
+      resources: writableParams.map(paramArn),
+    }));
+  }
   cdk.Validations.of(role).acknowledge({
     id: 'AwsSolutions-IAM5',
-    reason: 'Wildcards are limited to this server\'s S3 prefix and SSM path; ECS Exec requires ssmmessages:* on *.',
+    reason: 'Wildcards are limited to this server\'s S3 prefix and SSM path (and ECS Exec\'s ssmmessages on *).',
   });
 }

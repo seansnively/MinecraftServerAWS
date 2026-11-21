@@ -3,12 +3,15 @@ import * as cdk from 'aws-cdk-lib/core';
 import { Construct } from 'constructs';
 import { parse as parseYaml } from 'yaml';
 import { resolveSize, ServerSize, SizePreset } from './config/sizes';
+import { Alerts } from './constructs/alerts';
 import { Compute } from './constructs/compute';
 import { Images } from './constructs/images';
 import { MINECRAFT_PORT, Network } from './constructs/network';
 import { RuntimeConfig } from './constructs/runtime-config';
+import { Scheduling } from './constructs/scheduling';
 import { ServerService } from './constructs/server-service';
 import { Storage } from './constructs/storage';
+import { Updater } from './constructs/updater';
 
 /** Pinned itzg/minecraft-server build (mirrored into our ECR at deploy time). */
 export const DEFAULT_ITZG_IMAGE_TAG = '2026.11.0-java25';
@@ -83,7 +86,8 @@ export interface MinecraftServerProps {
  * with a fixed Elastic IP and S3 world snapshots.
  *
  * Built incrementally in Phase 3 (see claude/notes/design.md): network, storage, runtime config,
- * images, compute and the ECS service are in place; scheduling, control and monitoring follow.
+ * images, compute, the ECS service, alerts, the updater and scheduling are in place; control and
+ * monitoring follow.
  */
 export class MinecraftServer extends Construct {
   public readonly serverName: string;
@@ -96,6 +100,9 @@ export class MinecraftServer extends Construct {
   public readonly images: Images;
   public readonly compute: Compute;
   public readonly server: ServerService;
+  public readonly alerts: Alerts;
+  public readonly updater: Updater;
+  public readonly scheduling: Scheduling;
 
   constructor(scope: Construct, id: string, props: MinecraftServerProps) {
     super(scope, id);
@@ -153,6 +160,28 @@ export class MinecraftServer extends Construct {
       backups: this.backups,
     });
 
+    this.alerts = new Alerts(this, 'Alerts', { serverName: props.serverName, email: props.alerts?.email });
+    this.updater = new Updater(this, 'Updater', {
+      serverName: props.serverName,
+      vpc: this.network.vpc,
+      images: this.images,
+      bucket: this.storage.bucket,
+      alertTopic: this.alerts.topic,
+      logGroup: this.server.logGroup,
+      versionPolicy: this.minecraft.versionPolicy,
+      backups: this.backups,
+    });
+    this.scheduling = new Scheduling(this, 'Scheduling', {
+      serverName: props.serverName,
+      vpc: this.network.vpc,
+      cluster: this.compute.cluster,
+      service: this.server.service,
+      updater: this.updater,
+      scheduleParameter: this.config.schedule,
+      alertTopic: this.alerts.topic,
+      includeUpdates: this.minecraft.versionPolicy !== 'pinned',
+    });
+
     new cdk.CfnOutput(this, 'ServerAddress', {
       description: 'Address players add in Minecraft (Multiplayer > Add Server)',
       value: cdk.Fn.join(':', [this.network.elasticIp.attrPublicIp, `${MINECRAFT_PORT}`]),
@@ -161,6 +190,14 @@ export class MinecraftServer extends Construct {
     new cdk.CfnOutput(this, 'ClusterName', { value: this.compute.cluster.clusterName });
     new cdk.CfnOutput(this, 'ServiceName', { value: this.server.service.serviceName });
     new cdk.CfnOutput(this, 'LogGroupName', { value: this.server.logGroup.logGroupName });
+    new cdk.CfnOutput(this, 'ScheduleFunctionName', {
+      description: 'Lambda used by `mc schedule check` to validate a schedule',
+      value: this.scheduling.reconciler.functionName,
+    });
+    new cdk.CfnOutput(this, 'UpdaterTaskDefinitionArn', { value: this.updater.taskDefinition.taskDefinitionArn });
+    new cdk.CfnOutput(this, 'UpdaterSecurityGroupId', { value: this.updater.securityGroup.securityGroupId });
+    new cdk.CfnOutput(this, 'PublicSubnetIds', { value: this.network.vpc.publicSubnets.map((s) => s.subnetId).join(',') });
+    new cdk.CfnOutput(this, 'AlertTopicArn', { value: this.alerts.topic.topicArn });
 
     cdk.Tags.of(this).add('project', 'minecraft-server');
     cdk.Tags.of(this).add('minecraft:server', props.serverName);

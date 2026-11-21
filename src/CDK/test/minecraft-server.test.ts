@@ -3,9 +3,10 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { parseServerConfig } from '../lib/config/server-config';
 import { MinecraftServer } from '../lib/minecraft-server';
 import { MinecraftStack } from '../lib/minecraft-stack';
+import { NO_BUNDLING } from './helpers';
 
 function newStack(): cdk.Stack {
-  return new cdk.Stack(new cdk.App(), 'TestStack', { env: { account: '111111111111', region: 'us-east-1' } });
+  return new cdk.Stack(new cdk.App({ context: NO_BUNDLING }), 'TestStack', { env: { account: '111111111111', region: 'us-east-1' } });
 }
 
 describe('MinecraftServer construct (scaffold)', () => {
@@ -27,7 +28,7 @@ describe('MinecraftServer construct (scaffold)', () => {
   });
 
   test('stack synthesizes', () => {
-    const app = new cdk.App();
+    const app = new cdk.App({ context: NO_BUNDLING });
     const stack = new MinecraftStack(app, 'Minecraft-friends', {
       config: parseServerConfig('serverName: friends\n'),
       env: { account: '111111111111', region: 'us-east-1' },

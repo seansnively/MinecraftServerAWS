@@ -103,11 +103,11 @@ Layout:
 - [x] 3.7 Configurable size → CPU/memory plus the JVM `MEMORY` env var.
 - [x] 3.8 Security group: 25565 open to the world, or to allow-listed IPs; RCON never public.
 - [ ] 3.9 Player allow list → server env/config; update without a redeploy if feasible.
-- [ ] 3.10 Schedule: parse the human-readable config into EventBridge Scheduler start/stop schedules (timezone aware).
+- [x] 3.10 Schedule: parse the human-readable config into EventBridge Scheduler start/stop schedules (timezone aware).
 - [ ] 3.11 Start/stop control mechanism (per 1.7).
 - [x] 3.12 DNS/IP publishing (per 1.4).
 - [ ] 3.13 IP allow-list mechanism (per 1.5), if adopted.
-- [ ] 3.14 Pre-open update check plus pre-update backup hook.
+- [~] 3.14 Pre-open update check plus pre-update backup hook.
 - [~] 3.15 IAM least privilege for every role; RCON secret in Secrets Manager.
 - [~] 3.16 Stack outputs: server address, bucket name, control commands.
 - [ ] 3.21 **Multiple worlds** (decision 18): `active-world` + `snapshot-request` SSM params ✅; tag-based retention ✅; `mc world list/new/load/save/delete` in bash + PowerShell (with 3.11 scripts).
@@ -250,3 +250,18 @@ Layout:
   - per-container stop timeouts under reverse ordering
   - whether CFN re-applies DesiredCount=0 on service updates (`mc deploy` will refuse while running anyway)
   - host-mode task IAM role credentials (`ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST`)
+- **2026-11-21: scheduling and updater infra done** (90 CDK tests; 92 Java tests; cdk-nag clean).
+  - Java `lambdas`:
+    - `ScheduleParser`: friendly errors; DST-hour, overlap, midnight and week-wrap checks; one-off vs weekly overlap
+    - `SessionPlanner`: rolling **21-day horizon of concrete at() schedules**
+    - `ScheduleReconciler`: set diff on deterministic names like `start-20261127T1850`
+    - `ScheduleReconcilerHandler`: `{"validate": yaml}` mode returns errors plus the next sessions in human form
+    - The Lambda jar dropped from 61 to 27 MB by excluding Apache/Netty clients.
+  - CDK:
+    - `Alerts`: SNS topic with optional email
+    - `Updater`: Fargate ARM 0.25 vCPU / 512 MB task, sidecar `update` mode, may write only `version`
+    - `Scheduling`: group `minecraft-<server>`, scheduler role (UpdateService on the service, RunTask on the updater family, PassRole), reconciler Lambda (java25 arm64, concurrency 1)
+    - Scheduling triggers: SSM change rule, nightly 03:30 ET schedule, deploy-time Trigger
+    - `javaLambdaCode()` bundles locally with Gradle when JDK 25 is found, otherwise in Docker. Tests skip bundling via `aws:cdk:bundling-stacks: []`.
+  - New outputs for scripts: `ScheduleFunctionName`, `UpdaterTaskDefinitionArn`, `UpdaterSecurityGroupId`, `PublicSubnetIds`, `AlertTopicArn`.
+- **Open item:** verify the universal-target input casing (`Cluster`/`Service`/`DesiredCount`) on first deploy, e.g. with a one-off schedule 3 minutes out.

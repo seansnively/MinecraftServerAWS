@@ -2,7 +2,7 @@ import * as cdk from 'aws-cdk-lib/core';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { Network } from '../../lib/constructs/network';
-import { synthServer, TEST_ENV } from '../helpers';
+import { NO_BUNDLING, synthServer, TEST_ENV } from '../helpers';
 
 describe('Network', () => {
   const { template } = synthServer();
@@ -45,7 +45,7 @@ describe('Network', () => {
   });
 
   test('IP allow list restricts the game port to a prefix list', () => {
-    const stack = new cdk.Stack(new cdk.App(), 'S', { env: TEST_ENV });
+    const stack = new cdk.Stack(new cdk.App({ context: NO_BUNDLING }), 'S', { env: TEST_ENV });
     const list = new ec2.PrefixList(stack, 'Allowed', { maxEntries: 20 });
     new Network(stack, 'Net', { serverName: 'friends', allowedPrefixList: list });
 

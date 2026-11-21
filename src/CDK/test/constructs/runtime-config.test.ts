@@ -3,7 +3,7 @@ import * as cdk from 'aws-cdk-lib/core';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { SeededParameter } from '../../lib/constructs/runtime-config';
 import { EMPTY_SCHEDULE_YAML } from '../../lib/minecraft-server';
-import { SEED_SCHEDULE, synthServer, TEST_ENV } from '../helpers';
+import { NO_BUNDLING, SEED_SCHEDULE, synthServer, TEST_ENV } from '../helpers';
 
 /** Returns { parameterName: PutParameter call } for every seeded parameter in the template. */
 function seededParams(template: Template): Record<string, Record<string, unknown>> {
@@ -100,7 +100,7 @@ describe('RuntimeConfig', () => {
   });
 
   test('SeededParameter rejects empty and oversized values', () => {
-    const stack = new cdk.Stack(new cdk.App(), 'S', { env: TEST_ENV });
+    const stack = new cdk.Stack(new cdk.App({ context: NO_BUNDLING }), 'S', { env: TEST_ENV });
     expect(() => new SeededParameter(stack, 'A', { parameterName: '/x/a', seedValue: '', description: '' })).toThrow(/empty/);
     expect(() => new SeededParameter(stack, 'B', { parameterName: '/x/b', seedValue: 'x'.repeat(4097), description: '' })).toThrow(/4 KB/);
   });

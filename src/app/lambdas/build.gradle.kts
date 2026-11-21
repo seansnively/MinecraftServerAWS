@@ -10,8 +10,17 @@ dependencies {
     implementation(libs.lambda.events)
     implementation(libs.awssdk.scheduler)
     implementation(libs.awssdk.sns)
+    implementation(libs.awssdk.urlconnection)
+    implementation(libs.jackson.databind)
     implementation(libs.jackson.yaml)
     runtimeOnly(libs.logback.classic)
+}
+
+// Lambdas use the lightweight URL-connection HTTP client only; drop the Apache and Netty clients
+// the SDK pulls in by default (smaller jar, faster cold start).
+configurations.runtimeClasspath {
+    exclude(group = "software.amazon.awssdk", module = "apache-client")
+    exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
 }
 
 tasks.shadowJar {
@@ -22,3 +31,8 @@ tasks.shadowJar {
 }
 
 tasks.assemble { dependsOn(tasks.shadowJar) }
+
+// The checked-in seed schedule must always parse: copy it in as a test resource.
+tasks.processTestResources {
+    from("../../CDK/config/schedule.yaml") { rename { "seed-schedule.yaml" } }
+}
