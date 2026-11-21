@@ -144,6 +144,7 @@ export class MinecraftServer extends Construct {
       elasticIp: this.network.elasticIp,
       size: this.size,
     });
+    this.alerts = new Alerts(this, 'Alerts', { serverName: props.serverName, email: props.alerts?.email });
     this.server = new ServerService(this, 'Server', {
       serverName: props.serverName,
       compute: this.compute,
@@ -158,9 +159,9 @@ export class MinecraftServer extends Construct {
         serverProperties: props.minecraft?.serverProperties ?? {},
       },
       backups: this.backups,
+      alertTopic: this.alerts.topic,
     });
 
-    this.alerts = new Alerts(this, 'Alerts', { serverName: props.serverName, email: props.alerts?.email });
     this.updater = new Updater(this, 'Updater', {
       serverName: props.serverName,
       vpc: this.network.vpc,

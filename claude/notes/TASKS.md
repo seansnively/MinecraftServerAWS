@@ -127,27 +127,27 @@ Layout:
 
 ## Phase 4: Java application (backup / restore / update)
 - [x] 4.1 Gradle project skeleton, Java LTS, AWS SDK v2, JUnit 5, Mockito.
-- [ ] 4.2 RCON client (`save-off`, `save-all flush`, `save-on`, `list` players).
-- [ ] 4.3 Snapshot: archive the world dir → upload to S3 with a timestamped key.
-- [ ] 4.4 Retention: keep the newest 4 and delete older ones; never delete the only/last-good snapshot.
-- [ ] 4.5 Scheduler loop every 15 min (configurable); graceful final backup on SIGTERM.
-- [ ] 4.6 Restore: on startup, if the world is missing/empty, pull the latest snapshot. Also a manual "restore snapshot X" command.
-- [ ] 4.7 Update check: compare the current version vs the Mojang manifest and trigger a backup before updating.
+- [x] 4.2 RCON client (`save-off`, `save-all flush`, `save-on`, `list` players).
+- [x] 4.3 Snapshot: archive the world dir → upload to S3 with a timestamped key.
+- [x] 4.4 Retention: keep the newest 4 and delete older ones; never delete the only/last-good snapshot.
+- [x] 4.5 Scheduler loop every 15 min (configurable); graceful final backup on SIGTERM.
+- [x] 4.6 Restore: on startup, if the world is missing/empty, pull the latest snapshot. Also a manual "restore snapshot X" command.
+- [x] 4.7 Update check: compare the current version vs the Mojang manifest and trigger a backup before updating.
 - [x] 4.8 Container image (Dockerfile) for the Java app, built by CDK assets.
-- [ ] 4.10 **Worlds (Java)**:
+- [x] 4.10 **Worlds (Java)**:
   - `WorldId` ✅ (`<name>-<createdVersion>`); `SnapshotKey` with world segment ✅
   - `WORLD.json` read/write (created/last version, lastPlayedAt, holdVersion)
   - restore of the active world; a fresh world when it has no snapshots
   - per-world downgrade guard
   - `snapshot-request` polling, manual snapshot with label
   - the updater only touches the active world and honors its hold
-- [ ] 4.11 **Restore renders whitelist.json / ops.json** from the SSM comma lists (`Alice,Bob` or `-`). It resolves names to UUIDs via the Mojang API, cached in `worlds/<server>/_meta/uuids.json`.
-- [ ] 4.12 **Sidecar config sync loop (every ~1 min while running):**
+- [x] 4.11 **Restore renders whitelist.json / ops.json** from the SSM comma lists (`Alice,Bob` or `-`). It resolves names to UUIDs via the Mojang API, cached in `worlds/<server>/_meta/uuids.json`.
+- [x] 4.12 **Sidecar config sync loop (every ~1 min while running):**
   - apply whitelist/ops diffs via RCON (`whitelist add/remove`, `op/deop`)
   - handle `snapshot-request` (`<ts>|<label>`): take a manual/ snapshot tagged `label=<label>`, then reset to `none`
   - write WORLD.json (`createdVersion`, `lastVersion`, `lastPlayedAt`, `holdVersion`), pretty-printed and flat, because the bash script greps it
   - write LATEST.json `{ "key": ... }`
-- [ ] 4.9 Structured logging, plus metrics if useful (last-backup-age alarm).
+- [~] 4.9 Structured logging, plus metrics if useful (last-backup-age alarm).
 
 ## Phase 5: Testing
 - [ ] 5.1 CDK unit tests (Jest + `aws-cdk-lib/assertions`) for:
@@ -158,8 +158,8 @@ Layout:
   - retain policies
   - snapshot test
 - [ ] 5.2 Schedule-parser unit tests (edge cases: overnight ranges, timezones, invalid input).
-- [ ] 5.3 Java unit tests: RCON (mocked socket), retention logic, S3 key parsing, archive round-trip, restore selection, update check.
-- [ ] 5.4 Java integration tests (optional): S3 via LocalStack/Testcontainers if Docker is available.
+- [x] 5.3 Java unit tests: RCON (mocked socket), retention logic, S3 key parsing, archive round-trip, restore selection, update check.
+- [x] 5.4 Java integration tests (optional): S3 via LocalStack/Testcontainers if Docker is available.
 - [~] 5.5 `cdk synth` and cdk-nag security checks.
 - [ ] 5.6 Manual deploy to the AWS account → end-to-end checklist:
   - Connect with the Minecraft client.
@@ -278,3 +278,30 @@ Layout:
     - player lists are comma-separated, not JSON
     - stack outputs have fixed logical ids
     - validate mode returns a base64 `report` so bash needs no JSON parser
+- **2026-11-21: Java application done.** 161 unit tests plus 7 real-server integration tests (Testcontainers + Colima against `itzg/minecraft-server:2026.11.0-java25` running vanilla 26.3).
+  - **common:**
+    - `ObjectStore`/`S3ObjectStore` (sync S3; snapshots are written to a temp file, then a single PUT)
+    - `Parameters`/`SsmParameters`, `Notifier` (SNS, never throws), `ServiceControl` (turn own service off)
+    - `RconClient`, `WorldArchiver` (tar.gz + SHA-256; traversal/symlink-safe extract)
+    - `SnapshotStore`: upload, verify, LATEST/WORLD.json, prune-keep-N with a shrink guard and LATEST protection, copy, checksum-verified download
+    - `HttpMojangApi`: manifest with SHA-1 check, Java requirement, profile lookup
+    - Test fixtures: in-memory S3/SSM, fake RCON, fake Mojang, recording notifier
+  - **sidecar:**
+    - `RestoreCommand`:
+      - downgrade guard (snapshot version and WORLD.json)
+      - fallback over corrupt snapshots
+      - restore-key handling plus reset
+      - world-id marker for instance reuse
+      - whitelist/ops rendering with a UUID cache in `_meta/uuids.json`
+      - turns the service off and emails on refusal
+    - `BackupService`:
+      - 15-min auto snapshots, skipped when nobody has played
+      - manual snapshot requests
+      - live player sync
+      - EMF metrics: PlayersOnline, TickTimeMs, LastBackupAgeSeconds, ServerUp, BackupSuccess/Failure/Bytes
+      - shutdown: kick, save-off, flush, snapshot; falls back to archiving files when RCON is already gone
+      - alerts after 2 consecutive failures
+    - `UpdateCommand`: pinned, held, up to date, Java too new, notify, auto (pre-update copy, then version bump, then email), fail-safe
+  - **RCON finding (verified against the real 26.3 server):** sending a command and a type-200 sentinel back-to-back makes the server **close the connection**. Sequentially, the sentinel still answers `Unknown request c8`. RconClient sends one packet at a time; a payload under 4096 bytes ends a reply, and a full 4096-byte payload waits 300 ms for continuations. 26.3 reply strings confirmed: `There are N of a max of M players online`, `Saved the game`, `Average time per tick: Xms`, `Removed X from the whitelist`, `Reloaded the whitelist`.
+  - CDK: fixed cluster/service names `minecraft-<server>`; restore/backup env CLUSTER_NAME, SERVICE_NAME, ALERT_TOPIC_ARN; task role `ecs:UpdateService` on its own service plus `sns:Publish`.
+  - Gradle: `./gradlew integrationTest` auto-points Testcontainers at the Colima socket.

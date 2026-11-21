@@ -6,10 +6,13 @@ plugins {
 
 dependencies {
     implementation(project(":common"))
-    implementation(libs.awssdk.ecs)
-    implementation(libs.awssdk.sns)
-    implementation(libs.awssdk.secretsmanager)
     runtimeOnly(libs.logback.classic)
+    testImplementation(testFixtures(project(":common")))
+}
+
+configurations.all {
+    exclude(group = "software.amazon.awssdk", module = "apache-client")
+    exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
 }
 
 tasks.shadowJar {

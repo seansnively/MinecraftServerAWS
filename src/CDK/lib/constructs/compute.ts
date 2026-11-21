@@ -42,6 +42,7 @@ export class Compute extends Construct {
     const stack = cdk.Stack.of(this);
 
     this.cluster = new ecs.Cluster(this, 'Cluster', {
+      clusterName: clusterNameFor(props.serverName), // fixed name: containers refer to it (no CFN cycle)
       vpc: props.vpc,
       containerInsightsV2: ecs.ContainerInsights.DISABLED, // custom metrics + ECS service metrics are enough; saves cost
     });
@@ -120,6 +121,15 @@ export class Compute extends Construct {
         + 'AssociateAddress on instance/* is constrained by the minecraft:server tag condition.',
     });
   }
+}
+
+/** Deterministic ECS names, so task definitions can reference them without a dependency cycle. */
+export function clusterNameFor(serverName: string): string {
+  return `minecraft-${serverName}`;
+}
+
+export function serviceNameFor(serverName: string): string {
+  return `minecraft-${serverName}`;
 }
 
 /** Boot script: data dir, ECS agent settings, then attach the Elastic IP (with retries). */

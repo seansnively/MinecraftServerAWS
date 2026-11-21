@@ -89,6 +89,24 @@ describe('ServerService', () => {
     }
   });
 
+  test('restore/backup know their own cluster, service and alert topic', () => {
+    for (const name of ['restore', 'backup']) {
+      expect(env(c[name])).toMatchObject({ CLUSTER_NAME: 'minecraft-friends', SERVICE_NAME: 'minecraft-friends' });
+      expect(env(c[name]).ALERT_TOPIC_ARN).toBeDefined();
+    }
+    template.hasResourceProperties('AWS::ECS::Cluster', { ClusterName: 'minecraft-friends' });
+    template.hasResourceProperties('AWS::ECS::Service', { ServiceName: 'minecraft-friends' });
+  });
+
+  test('task role may turn off only its own service, and publish alerts', () => {
+    const statements = Object.entries(template.findResources('AWS::IAM::Policy'))
+      .filter(([id]) => id.startsWith('ServerTaskRole'))
+      .flatMap(([, p]) => p.Properties.PolicyDocument.Statement as Array<Record<string, unknown>>);
+    const ecsStmt = statements.find((s) => s.Action === 'ecs:UpdateService')!;
+    expect(JSON.stringify(ecsStmt.Resource)).toContain(':service/minecraft-friends/minecraft-friends');
+    expect(statements.some((s) => s.Action === 'sns:Publish')).toBe(true);
+  });
+
   test('memory reservations fit the preset instance (m8g.large ≈ 7.6 GiB registered)', () => {
     const reserved = Object.values(c).reduce((sum, x) => sum + (x.MemoryReservation ?? x.Memory ?? 0), 0);
     expect(c.minecraft.Memory).toBe(6656);

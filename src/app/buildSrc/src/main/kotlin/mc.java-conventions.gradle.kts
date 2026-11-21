@@ -26,11 +26,14 @@ tasks.withType<JavaCompile>().configureEach {
     options.compilerArgs.addAll(listOf("-Xlint:all", "-Xlint:-serial", "-Xlint:-processing", "-Werror"))
 }
 
-tasks.withType<Test>().configureEach {
+tasks.named<Test>("test") {
     useJUnitPlatform {
         // Integration tests need Docker (Colima); run them with `./gradlew integrationTest`.
         excludeTags("integration")
     }
+}
+
+tasks.withType<Test>().configureEach {
     // Mockito's inline mock maker attaches an agent; make that explicit to silence JDK warnings.
     jvmArgs("-XX:+EnableDynamicAgentLoading")
     testLogging {
@@ -46,4 +49,11 @@ tasks.register<Test>("integrationTest") {
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform { includeTags("integration") }
     shouldRunAfter(tasks.named("test"))
+    // Colima: point Testcontainers at its Docker socket (Docker Desktop works without this).
+    val colimaSocket = file("${System.getProperty("user.home")}/.colima/default/docker.sock")
+    if (colimaSocket.exists() && System.getenv("DOCKER_HOST") == null) {
+        environment("DOCKER_HOST", "unix://${colimaSocket.absolutePath}")
+        environment("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
+    }
+    testLogging { events("passed", "failed", "skipped") }
 }

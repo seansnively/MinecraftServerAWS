@@ -5,7 +5,8 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 import { SizePreset } from '../config/sizes';
-import { Compute, HOST_DATA_DIR } from './compute';
+import * as sns from 'aws-cdk-lib/aws-sns';
+import { clusterNameFor, Compute, HOST_DATA_DIR, serviceNameFor } from './compute';
 import { Images } from './images';
 import { MINECRAFT_PORT } from './network';
 import { paramPrefix, RuntimeConfig } from './runtime-config';
@@ -33,6 +34,7 @@ export interface ServerServiceProps {
   readonly size: SizePreset;
   readonly game: GameSettings;
   readonly backups: { readonly intervalMinutes: number; readonly keepAuto: number };
+  readonly alertTopic: sns.ITopic;
 }
 
 /**
@@ -68,6 +70,14 @@ export class ServerService extends Construct {
       description: `Minecraft ${props.serverName} task (restore/backup sidecar)`,
     });
     grantWorldAccess(this.taskRole, props.serverName, props.bucket, ['restore-key', 'snapshot-request']);
+    props.alertTopic.grantPublish(this.taskRole);
+    // Restore turns its own service off when it must refuse to start (downgrade guard, unrecoverable world).
+    this.taskRole.addToPolicy(new iam.PolicyStatement({
+      actions: ['ecs:UpdateService'],
+      resources: [cdk.Stack.of(this).formatArn({
+        service: 'ecs', resource: 'service', resourceName: `${clusterNameFor(props.serverName)}/${serviceNameFor(props.serverName)}`,
+      })],
+    }));
 
     this.taskDefinition = new ecs.Ec2TaskDefinition(this, 'Task', {
       networkMode: ecs.NetworkMode.HOST,
@@ -83,7 +93,12 @@ export class ServerService extends Construct {
       this.taskDefinition.node.addDependency(p.seed);
     }
 
-    const sidecarEnv = sidecarEnvironment(this, props.serverName, props.bucket, props.backups);
+    const sidecarEnv = {
+      ...sidecarEnvironment(this, props.serverName, props.bucket, props.backups),
+      CLUSTER_NAME: clusterNameFor(props.serverName),
+      SERVICE_NAME: serviceNameFor(props.serverName),
+      ALERT_TOPIC_ARN: props.alertTopic.topicArn,
+    };
     const logging = (streamPrefix: string) => ecs.LogDrivers.awsLogs({ logGroup: this.logGroup, streamPrefix });
     const mount = (container: ecs.ContainerDefinition) =>
       container.addMountPoints({ sourceVolume: 'data', containerPath: DATA_MOUNT, readOnly: false });
@@ -143,6 +158,7 @@ export class ServerService extends Construct {
     backup.addContainerDependencies({ container: minecraft, condition: ecs.ContainerDependencyCondition.HEALTHY });
 
     this.service = new ecs.Ec2Service(this, 'Service', {
+      serviceName: serviceNameFor(props.serverName),
       cluster: props.compute.cluster,
       taskDefinition: this.taskDefinition,
       desiredCount: 0,

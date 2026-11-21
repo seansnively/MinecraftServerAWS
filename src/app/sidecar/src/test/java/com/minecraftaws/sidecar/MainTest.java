@@ -16,7 +16,7 @@ class MainTest {
     }
 
     @Test
-    void rejectsMissingOrUnknownMode() {
+    void rejectsMissingOrUnknownMode() throws Exception {
         assertThat(Main.run(new String[0])).isEqualTo(Main.EXIT_USAGE);
         assertThat(Main.run(new String[] {"explode"})).isEqualTo(Main.EXIT_USAGE);
         assertThat(Main.run(new String[] {"backup", "extra"})).isEqualTo(Main.EXIT_USAGE);
