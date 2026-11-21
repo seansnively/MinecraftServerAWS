@@ -111,15 +111,15 @@ Layout:
 - [~] 3.15 IAM least privilege for every role; RCON secret in Secrets Manager.
 - [~] 3.16 Stack outputs: server address, bucket name, control commands.
 - [~] 3.21 **Multiple worlds** (decision 18): `active-world` + `snapshot-request` SSM params ✅; tag-based retention ✅; `mc world list/new/load/save/delete` in bash + PowerShell (with 3.11 scripts).
-- [ ] 3.17 Cost guardrails: AWS Budget alert (~$15/mo, email TBD) and a long-running-task alarm. **No idle auto-shutdown** (decision 7).
-- [ ] 3.18 CloudWatch dashboard **Service Health**:
+- [x] 3.17 Cost guardrails: AWS Budget alert (~$15/mo, email TBD) and a long-running-task alarm. **No idle auto-shutdown** (decision 7).
+- [x] 3.18 CloudWatch dashboard **Service Health**:
   - server running/desired count, task/instance status
   - container CPU/memory, JVM/TPS if available
   - online player count (custom metric from the backup sidecar via RCON `list`)
   - last-backup age and backup success/failure
   - restore/update job results, schedule invocations/failures, error log widget
   - alarms: backup stale > 30 min while running, task crash loop, schedule failure
-- [ ] 3.19 CloudWatch dashboard **Costs**:
+- [x] 3.19 CloudWatch dashboard **Costs**:
   - `AWS/Billing EstimatedCharges` total and per service (requires enabling billing alerts)
   - server-hours this month (custom metric), S3 bucket size/object count
   - Cost Explorer custom widget (cached, month-to-date by service), budget status
@@ -305,3 +305,32 @@ Layout:
   - **RCON finding (verified against the real 26.3 server):** sending a command and a type-200 sentinel back-to-back makes the server **close the connection**. Sequentially, the sentinel still answers `Unknown request c8`. RconClient sends one packet at a time; a payload under 4096 bytes ends a reply, and a full 4096-byte payload waits 300 ms for continuations. 26.3 reply strings confirmed: `There are N of a max of M players online`, `Saved the game`, `Average time per tick: Xms`, `Removed X from the whitelist`, `Reloaded the whitelist`.
   - CDK: fixed cluster/service names `minecraft-<server>`; restore/backup env CLUSTER_NAME, SERVICE_NAME, ALERT_TOPIC_ARN; task role `ecs:UpdateService` on its own service plus `sns:Publish`.
   - Gradle: `./gradlew integrationTest` auto-points Testcontainers at the Colima socket.
+- **2026-11-21: dashboards and alarms done (not deployed).** 159 CDK/script tests; synth clean.
+  - `Monitoring` construct, both dashboards:
+    - `Minecraft-<server>-Health`:
+      - header with address and commands
+      - machine running / players single values and the alarm status panel
+      - graphs: players, tick time (50 ms line), minutes since last backup (30-min line), backup OK/failed, ECS CPU/memory, schedules fired/errors, server machine
+      - log tables: updates/restores, recent errors/warnings
+    - `Minecraft-<server>-Costs`:
+      - single values: account month-to-date, server hours in range, backup MB/files
+      - graphs: per-service SEARCH of AWS/Billing (us-east-1) and total with a budget line, server hours/day, backup MB
+      - setup hint for billing alerts
+  - 6 alarms → alert topic (missing data = not breaching, since a stopped server is normal):
+    - backup-stale (>30 min, 2×5 min)
+    - backup-failures (≥2 in 30 min)
+    - lag (tick >50 ms, 3×5 min)
+    - running-long (8 h, reminder only)
+    - schedule-errors (Scheduler TargetError + Dropped)
+    - schedule-sync-errors (reconciler Lambda Errors)
+  - EventBridge crash email: ECS task STOPPED with EssentialContainerExited/TaskFailedToStart for `service:minecraft-<server>`.
+  - AWS Budget `minecraft-<server>-monthly` ($15): email at 80% actual and 100% forecast, to the alert topic (with a Budgets publish policy) plus the alerts email.
+  - ASG GroupInServiceInstances metrics enabled (free). Outputs `HealthDashboardUrl`, `CostsDashboardUrl`.
+  - Deviations from decision 12:
+    - **No Cost Explorer custom widget.** Billing metrics plus the budget forecast cover it without another Lambda or the $0.01/call CE API.
+    - **The budget is account-wide.** A tag-scoped budget needs the cost-allocation tag activated, which takes about 24 h and isn't automatable at first deploy. Revisit after the first month.
+- **Still to do before the first deploy:**
+  - SSM console runbooks Minecraft-Start/Stop (design 1, "console button")
+  - an operator IAM policy
+  - docs (Phase 6)
+  - Claude capabilities (Phase 7)

@@ -95,6 +95,8 @@ export class Compute extends Construct {
       launchTemplate,
       minCapacity: 0,
       maxCapacity: 1,
+      // Free 1-minute metric for the health dashboard ("is the server machine running?").
+      groupMetrics: [new autoscaling.GroupMetrics(autoscaling.GroupMetric.IN_SERVICE_INSTANCES)],
     });
     cdk.Tags.of(this.autoScalingGroup).add('Name', `minecraft-${props.serverName}`);
     cdk.Validations.of(this.autoScalingGroup).acknowledge({

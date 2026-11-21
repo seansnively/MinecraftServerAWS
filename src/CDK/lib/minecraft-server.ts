@@ -6,6 +6,7 @@ import { resolveSize, ServerSize, SizePreset } from './config/sizes';
 import { Alerts } from './constructs/alerts';
 import { Compute } from './constructs/compute';
 import { Images } from './constructs/images';
+import { Monitoring } from './constructs/monitoring';
 import { MINECRAFT_PORT, Network } from './constructs/network';
 import { RuntimeConfig } from './constructs/runtime-config';
 import { Scheduling } from './constructs/scheduling';
@@ -86,8 +87,7 @@ export interface MinecraftServerProps {
  * with a fixed Elastic IP and S3 world snapshots.
  *
  * Built incrementally in Phase 3 (see claude/notes/design.md): network, storage, runtime config,
- * images, compute, the ECS service, alerts, the updater and scheduling are in place; control and
- * monitoring follow.
+ * images, compute, the ECS service, alerts, the updater, scheduling and monitoring are in place.
  */
 export class MinecraftServer extends Construct {
   public readonly serverName: string;
@@ -103,6 +103,7 @@ export class MinecraftServer extends Construct {
   public readonly alerts: Alerts;
   public readonly updater: Updater;
   public readonly scheduling: Scheduling;
+  public readonly monitoring?: Monitoring;
 
   constructor(scope: Construct, id: string, props: MinecraftServerProps) {
     super(scope, id);
@@ -183,9 +184,30 @@ export class MinecraftServer extends Construct {
       includeUpdates: this.minecraft.versionPolicy !== 'pinned',
     });
 
+    const serverAddress = cdk.Fn.join(':', [this.network.elasticIp.attrPublicIp, `${MINECRAFT_PORT}`]);
+    if (props.dashboards ?? true) {
+      this.monitoring = new Monitoring(this, 'Monitoring', {
+        serverName: props.serverName,
+        alertTopic: this.alerts.topic,
+        cluster: this.compute.cluster,
+        service: this.server.service,
+        autoScalingGroup: this.compute.autoScalingGroup,
+        logGroup: this.server.logGroup,
+        reconciler: this.scheduling.reconciler,
+        bucket: this.storage.bucket,
+        serverAddress,
+        monthlyBudgetUsd: props.alerts?.monthlyBudgetUsd ?? 15,
+        budgetEmail: props.alerts?.email,
+      });
+      const dashboardUrl = (name: string) =>
+        `https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#dashboards/dashboard/${name}`;
+      this.output('HealthDashboardUrl', { value: dashboardUrl(`Minecraft-${props.serverName}-Health`) });
+      this.output('CostsDashboardUrl', { value: dashboardUrl(`Minecraft-${props.serverName}-Costs`) });
+    }
+
     this.output('ServerAddress', {
       description: 'Address players add in Minecraft (Multiplayer > Add Server)',
-      value: cdk.Fn.join(':', [this.network.elasticIp.attrPublicIp, `${MINECRAFT_PORT}`]),
+      value: serverAddress,
     });
     this.output('BackupBucketName', { value: this.storage.bucket.bucketName });
     this.output('ClusterName', { value: this.compute.cluster.clusterName });

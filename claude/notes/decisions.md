@@ -26,6 +26,7 @@ Source of analysis: `research.md`. Decision numbers match its "Key decisions to 
 | 20 | Final snapshot ordering | `backup` (dependent) stops first and takes the final snapshot over RCON (kick, save-off, flush) while `minecraft` is still up | ✅ Claude's call | 2026-11-21 |
 | 21 | Java image build | Multi-stage Dockerfile runs the Gradle wrapper inside Docker, so `cdk deploy` builds everything with no separate Gradle step | ✅ Claude's call | 2026-11-21 |
 | 22 | Schedule mechanics | The reconciler expands the YAML into concrete one-time `at()` schedules for a rolling 21-day horizon, re-planned nightly, on every edit, and on deploy. This replaces recurring cron rules: skips, one-offs, midnight windows and DST become date arithmetic. | ✅ Claude's call | 2026-11-21 |
+| 23 | Monitoring scope | Billing metrics (SEARCH per service) + AWS Budget instead of a Cost Explorer widget Lambda; account-wide budget ($15) until the cost-allocation tag is activated | ✅ Claude's call | 2026-11-21 |
 
 ## Notes
 - **Cost dashboard data sources.**
