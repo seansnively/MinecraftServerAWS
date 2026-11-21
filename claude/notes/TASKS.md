@@ -96,8 +96,8 @@ Layout:
 ## Phase 3: CDK development (`src/CDK`)
 - [x] 3.1 `cdk init` TypeScript app; ESLint/Prettier; Jest.
 - [~] 3.2 Construct `MinecraftServer` (L3) in `lib/`, with the app in `bin/`.
-- [ ] 3.3 VPC (public subnets only, no NAT, to save cost).
-- [ ] 3.4 S3 backup bucket (encrypted, versioning decision, block public access, RETAIN).
+- [x] 3.3 VPC (public subnets only, no NAT, to save cost).
+- [x] 3.4 S3 backup bucket (encrypted, versioning decision, block public access, RETAIN).
 - [ ] 3.5 Persistent volume (EFS, if chosen) with access point and RETAIN.
 - [ ] 3.6 ECS cluster, task definition (server container + backup sidecar), service at desiredCount 0 by default, logs to CloudWatch.
 - [ ] 3.7 Configurable size → CPU/memory plus the JVM `MEMORY` env var.
@@ -105,11 +105,11 @@ Layout:
 - [ ] 3.9 Player allow list → server env/config; update without a redeploy if feasible.
 - [ ] 3.10 Schedule: parse the human-readable config into EventBridge Scheduler start/stop schedules (timezone aware).
 - [ ] 3.11 Start/stop control mechanism (per 1.7).
-- [ ] 3.12 DNS/IP publishing (per 1.4).
+- [~] 3.12 DNS/IP publishing (per 1.4).
 - [ ] 3.13 IP allow-list mechanism (per 1.5), if adopted.
 - [ ] 3.14 Pre-open update check plus pre-update backup hook.
-- [ ] 3.15 IAM least privilege for every role; RCON secret in Secrets Manager.
-- [ ] 3.16 Stack outputs: server address, bucket name, control commands.
+- [~] 3.15 IAM least privilege for every role; RCON secret in Secrets Manager.
+- [~] 3.16 Stack outputs: server address, bucket name, control commands.
 - [ ] 3.17 Cost guardrails: AWS Budget alert (~$15/mo, email TBD) and a long-running-task alarm. **No idle auto-shutdown** (decision 7).
 - [ ] 3.18 CloudWatch dashboard **Service Health**:
   - server running/desired count, task/instance status
@@ -146,7 +146,7 @@ Layout:
 - [ ] 5.2 Schedule-parser unit tests (edge cases: overnight ranges, timezones, invalid input).
 - [ ] 5.3 Java unit tests: RCON (mocked socket), retention logic, S3 key parsing, archive round-trip, restore selection, update check.
 - [ ] 5.4 Java integration tests (optional): S3 via LocalStack/Testcontainers if Docker is available.
-- [ ] 5.5 `cdk synth` and cdk-nag security checks.
+- [~] 5.5 `cdk synth` and cdk-nag security checks.
 - [ ] 5.6 Manual deploy to the AWS account → end-to-end checklist:
   - Connect with the Minecraft client.
   - Non-allow-listed player rejected.
@@ -203,3 +203,20 @@ Layout:
   - Sidecar image (`sidecar/Dockerfile`, Corretto 25 AL2023, UID 1000) builds for arm64 and runs under Colima.
 - **Shells don't load ~/.zshrc** in Claude's Bash tool. Prefix Gradle with `export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home`.
 - VS Code: `.vscode/settings.json` points the Java extension at JDK 25; extension recommendations are listed.
+
+## Phase 3 progress notes
+- **2026-11-21: network, storage and runtime config done.** 53 CDK tests; cdk-nag is clean with explicit acknowledgements: VPC7 flow logs, EC23 open game port, S1 access logs, SMG4 rotation, and L1/IAM4 on the CDK-managed custom-resource provider.
+  - `Network`:
+    - VPC 10.42.0.0/16, 2 public subnets, no NAT
+    - S3 gateway endpoint
+    - security group with 25565 only, optional prefix-list allow list
+    - retained Elastic IP
+  - `Storage`:
+    - S3 with SSE-S3, TLS-only, versioning (7-day noncurrent), RETAIN
+    - lifecycle: shutdown/ and pre-update/ 60 days, abort multipart after 1 day
+  - `RuntimeConfig`:
+    - six SSM params **seeded once** via AwsCustomResource (`Overwrite:false`, ignore ParameterAlreadyExists, no update/delete)
+    - RCON secret (RETAIN)
+  - Outputs: `ServerAddress` (EIP:25565) and `BackupBucketName`.
+- **Design refinement.** The SSM `whitelist` param is a JSON array `[{name, uuid?}]` and `ops` is a JSON array of names. Both are always non-empty strings (SSM rejects ""). The `restore` init container will render `whitelist.json`/`ops.json` into /data, or the task will map them to the itzg env; decide in 3.6/3.9. An empty player list = nobody can join (safe default).
+- Consumers of seeded params must `node.addDependency(param.seed)`. Putting that dependency inside the construct caused a cycle.

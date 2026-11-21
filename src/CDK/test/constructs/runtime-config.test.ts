@@ -1,0 +1,102 @@
+import * as fs from 'node:fs';
+import * as cdk from 'aws-cdk-lib/core';
+import { Match, Template } from 'aws-cdk-lib/assertions';
+import { SeededParameter } from '../../lib/constructs/runtime-config';
+import { EMPTY_SCHEDULE_YAML } from '../../lib/minecraft-server';
+import { SEED_SCHEDULE, synthServer, TEST_ENV } from '../helpers';
+
+/** Returns { parameterName: PutParameter call } for every seeded parameter in the template. */
+function seededParams(template: Template): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const res of Object.values(template.findResources('Custom::AWS'))) {
+    const create = JSON.parse(joinIfNeeded(res.Properties.Create));
+    if (create.action === 'PutParameter') {
+      out[create.parameters.Name] = create;
+    }
+  }
+  return out;
+}
+
+/** `Create` is a JSON string, or Fn::Join when it contains tokens. Tests only use literal values. */
+function joinIfNeeded(value: unknown): string {
+  if (typeof value === 'string') return value;
+  const join = (value as { 'Fn::Join': [string, unknown[]] })['Fn::Join'];
+  return join[1].map((part) => (typeof part === 'string' ? part : '')).join(join[0]);
+}
+
+describe('RuntimeConfig', () => {
+  const { template } = synthServer();
+  const params = seededParams(template);
+
+  test('seeds all six runtime parameters under /minecraft/<server>/', () => {
+    expect(Object.keys(params).sort()).toEqual([
+      '/minecraft/friends/hold-version',
+      '/minecraft/friends/ops',
+      '/minecraft/friends/restore-key',
+      '/minecraft/friends/schedule',
+      '/minecraft/friends/version',
+      '/minecraft/friends/whitelist',
+    ]);
+  });
+
+  test('seed values', () => {
+    const value = (name: string) => (params[`/minecraft/friends/${name}`].parameters as { Value: string }).Value;
+
+    expect(value('schedule')).toBe(fs.readFileSync(SEED_SCHEDULE, 'utf8'));
+    expect(JSON.parse(value('whitelist'))).toEqual([{ name: 'Alice' }, { name: 'Bob' }]);
+    expect(JSON.parse(value('ops'))).toEqual(['Alice']);
+    expect(value('version')).toBe('26.3');
+    expect(value('hold-version')).toBe('false');
+    expect(value('restore-key')).toBe('latest');
+  });
+
+  test('parameters are written once and never overwritten or deleted', () => {
+    for (const call of Object.values(params)) {
+      expect((call.parameters as { Overwrite: boolean }).Overwrite).toBe(false);
+      expect(call.ignoreErrorCodesMatching).toBe('ParameterAlreadyExists');
+    }
+    for (const res of Object.values(template.findResources('Custom::AWS'))) {
+      expect(res.Properties.Update).toBeUndefined();
+      expect(res.Properties.Delete).toBeUndefined();
+    }
+  });
+
+  test('seed Lambda may only PutParameter on this server\'s parameters', () => {
+    const statements = Object.values(template.findResources('AWS::IAM::Policy'))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement as Array<{ Action: unknown; Resource: unknown }>)
+      .filter((s) => s.Action === 'ssm:PutParameter');
+
+    expect(statements).toHaveLength(6);
+    for (const s of statements) {
+      expect(s.Resource).not.toBe('*');
+      expect(JSON.stringify(s.Resource)).toMatch(/:parameter\/minecraft\/friends\/[a-z-]+"/);
+    }
+  });
+
+  test('RCON password is a generated, retained secret', () => {
+    template.hasResource('AWS::SecretsManager::Secret', {
+      Properties: {
+        Name: 'minecraft/friends/rcon',
+        GenerateSecretString: { PasswordLength: 32, ExcludePunctuation: true },
+      },
+      DeletionPolicy: 'Retain',
+    });
+  });
+
+  test('defaults to an empty (manual-only) schedule when no file is given', () => {
+    const p = seededParams(synthServer({ scheduleFile: undefined }).template);
+    expect((p['/minecraft/friends/schedule'].parameters as { Value: string }).Value).toBe(EMPTY_SCHEDULE_YAML);
+  });
+
+  test('rejects a schedule file in the wrong timezone', () => {
+    const tmp = `${fs.mkdtempSync('/tmp/mc-')}/schedule.yaml`;
+    fs.writeFileSync(tmp, 'timezone: UTC\nweekly: {}\n');
+    expect(() => synthServer({ scheduleFile: tmp })).toThrow(/America\/New_York/);
+  });
+
+  test('SeededParameter rejects empty and oversized values', () => {
+    const stack = new cdk.Stack(new cdk.App(), 'S', { env: TEST_ENV });
+    expect(() => new SeededParameter(stack, 'A', { parameterName: '/x/a', seedValue: '', description: '' })).toThrow(/empty/);
+    expect(() => new SeededParameter(stack, 'B', { parameterName: '/x/b', seedValue: 'x'.repeat(4097), description: '' })).toThrow(/4 KB/);
+  });
+});

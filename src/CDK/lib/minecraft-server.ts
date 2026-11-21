@@ -1,11 +1,19 @@
+import * as fs from 'node:fs';
 import * as cdk from 'aws-cdk-lib/core';
 import { Construct } from 'constructs';
+import { parse as parseYaml } from 'yaml';
 import { resolveSize, ServerSize, SizePreset } from './config/sizes';
+import { MINECRAFT_PORT, Network } from './constructs/network';
+import { RuntimeConfig } from './constructs/runtime-config';
+import { Storage } from './constructs/storage';
 
 /** Pinned itzg/minecraft-server build (mirrored into our ECR at deploy time). */
 export const DEFAULT_ITZG_IMAGE_TAG = '2026.11.0-java25';
 /** Version the world starts on; the updater moves it afterwards via SSM. */
 export const DEFAULT_INITIAL_VERSION = '26.3';
+
+/** Used when no schedule file is given: server only runs when started manually. */
+export const EMPTY_SCHEDULE_YAML = 'timezone: America/New_York\nstart_early_minutes: 10\nweekly: {}\none_off: []\nskip: []\n';
 
 export type VersionPolicy = 'auto' | 'notify' | 'pinned';
 export type Difficulty = 'peaceful' | 'easy' | 'normal' | 'hard';
@@ -71,14 +79,17 @@ export interface MinecraftServerProps {
  * A scheduled, allow-listed, auto-updating vanilla Minecraft Java server on ECS (EC2, ARM),
  * with a fixed Elastic IP and S3 world snapshots.
  *
- * Scaffold only: sub-constructs (network, storage, compute, task, scheduling,
- * control, monitoring) are added in Phase 3. See claude/notes/design.md.
+ * Built incrementally in Phase 3 (see claude/notes/design.md): network, storage and runtime
+ * config are in place; compute, task, scheduling, control and monitoring follow.
  */
 export class MinecraftServer extends Construct {
   public readonly serverName: string;
   public readonly size: SizePreset;
   public readonly backups: Required<BackupSettings>;
   public readonly minecraft: Required<Pick<MinecraftSettings, 'imageTag' | 'initialVersion' | 'versionPolicy'>>;
+  public readonly network: Network;
+  public readonly storage: Storage;
+  public readonly config: RuntimeConfig;
 
   constructor(scope: Construct, id: string, props: MinecraftServerProps) {
     super(scope, id);
@@ -98,9 +109,45 @@ export class MinecraftServer extends Construct {
       versionPolicy: props.minecraft?.versionPolicy ?? 'auto',
     };
 
+    this.network = new Network(this, 'Network', { serverName: props.serverName });
+    this.storage = new Storage(this, 'Storage', {
+      serverName: props.serverName,
+      keepShutdownDays: this.backups.keepShutdownDays,
+      keepPreUpdateDays: this.backups.keepPreUpdateDays,
+    });
+    this.config = new RuntimeConfig(this, 'Config', {
+      serverName: props.serverName,
+      scheduleYaml: readScheduleYaml(props.scheduleFile),
+      players: props.players.allow,
+      ops: props.players.ops ?? [],
+      initialVersion: this.minecraft.initialVersion,
+    });
+
+    new cdk.CfnOutput(this, 'ServerAddress', {
+      description: 'Address players add in Minecraft (Multiplayer > Add Server)',
+      value: cdk.Fn.join(':', [this.network.elasticIp.attrPublicIp, `${MINECRAFT_PORT}`]),
+    });
+    new cdk.CfnOutput(this, 'BackupBucketName', { value: this.storage.bucket.bucketName });
+
     cdk.Tags.of(this).add('project', 'minecraft-server');
     cdk.Tags.of(this).add('minecraft:server', props.serverName);
   }
+}
+
+/**
+ * Reads the seed schedule. Full validation happens in the Java reconciler (the single schedule
+ * parser); here we only catch files that aren't YAML or are in the wrong timezone.
+ */
+function readScheduleYaml(file?: string): string {
+  if (!file) {
+    return EMPTY_SCHEDULE_YAML;
+  }
+  const text = fs.readFileSync(file, 'utf8');
+  const doc = parseYaml(text) as { timezone?: unknown } | null;
+  if (!doc || typeof doc !== 'object' || doc.timezone !== 'America/New_York') {
+    throw new Error(`${file}: must be a YAML mapping with 'timezone: America/New_York'.`);
+  }
+  return text;
 }
 
 function validateProps(props: MinecraftServerProps): void {
