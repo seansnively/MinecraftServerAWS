@@ -5,6 +5,7 @@ import { parse as parseYaml } from 'yaml';
 import { resolveSize, ServerSize, SizePreset } from './config/sizes';
 import { Alerts } from './constructs/alerts';
 import { Compute } from './constructs/compute';
+import { Control } from './constructs/control';
 import { Images } from './constructs/images';
 import { Monitoring } from './constructs/monitoring';
 import { MINECRAFT_PORT, Network } from './constructs/network';
@@ -104,6 +105,7 @@ export class MinecraftServer extends Construct {
   public readonly updater: Updater;
   public readonly scheduling: Scheduling;
   public readonly monitoring?: Monitoring;
+  public readonly control: Control;
 
   constructor(scope: Construct, id: string, props: MinecraftServerProps) {
     super(scope, id);
@@ -182,6 +184,23 @@ export class MinecraftServer extends Construct {
       scheduleParameter: this.config.schedule,
       alertTopic: this.alerts.topic,
       includeUpdates: this.minecraft.versionPolicy !== 'pinned',
+    });
+
+    this.control = new Control(this, 'Control', {
+      serverName: props.serverName,
+      stackName: cdk.Stack.of(this).stackName,
+      bucket: this.storage.bucket,
+      logGroup: this.server.logGroup,
+      reconciler: this.scheduling.reconciler,
+      updater: this.updater,
+    });
+    this.output('OperatorPolicyArn', {
+      description: 'Attach to the IAM user/role of whoever runs the server day to day',
+      value: this.control.operatorPolicy.managedPolicyArn,
+    });
+    this.output('ConsoleStartStop', {
+      description: 'Systems Manager > Automation > Execute automation > these runbooks',
+      value: `Minecraft-${props.serverName}-Start / Minecraft-${props.serverName}-Stop`,
     });
 
     const serverAddress = cdk.Fn.join(':', [this.network.elasticIp.attrPublicIp, `${MINECRAFT_PORT}`]);
