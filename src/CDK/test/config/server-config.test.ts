@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { loadServerConfig, parseServerConfig } from '../../lib/config/server-config';
 
@@ -16,8 +18,22 @@ describe('server.yaml parsing', () => {
   });
 
   test('the checked-in config/server.yaml is valid', () => {
-    const cfg = loadServerConfig(path.join(__dirname, '..', '..', 'config', 'server.yaml'));
+    // Parsed on its own so a developer's server.local.yaml can't affect the test.
+    const cfg = parseServerConfig(fs.readFileSync(path.join(__dirname, '..', '..', 'config', 'server.yaml'), 'utf8'));
     expect(cfg.serverName).toBe('friends');
+  });
+
+  test('server.local.yaml overrides shared settings and merges alerts', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfg-'));
+    const file = path.join(dir, 'server.yaml');
+    fs.writeFileSync(file, 'serverName: friends\nsize: large\nalerts: { monthlyBudgetUsd: 20 }\n');
+    expect(loadServerConfig(file).players).toEqual([]);
+    fs.writeFileSync(path.join(dir, 'server.local.yaml'), 'players: [Alice]\nalerts: { email: owner@example.com }\n');
+    expect(loadServerConfig(file)).toMatchObject({
+      size: 'large', players: ['Alice'], alerts: { email: 'owner@example.com', monthlyBudgetUsd: 20 },
+    });
+    fs.writeFileSync(path.join(dir, 'server.local.yaml'), 'player: [Alice]\n');
+    expect(() => loadServerConfig(file)).toThrow(/Unrecognized key/i);
   });
 
   test('accepts a full config', () => {

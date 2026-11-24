@@ -38,6 +38,8 @@ alerts:
   monthlyBudgetUsd: 15
 ```
 
+Keep personal details out of git: put `players`, `ops` and `alerts.email` in **`src/CDK/config/server.local.yaml`** instead. It is ignored by git and overrides `server.yaml`.
+
 Edit **`src/CDK/config/schedule.yaml`**. The format is explained in the [operator guide](OPERATOR_GUIDE.md#the-schedule).
 
 Both files only **seed** the first deploy. After that, players and the schedule are changed with `mc players …` and `mc schedule edit`. Editing these files again does not overwrite those changes. The size, MOTD, difficulty and alert email do come from `server.yaml` on every deploy.
