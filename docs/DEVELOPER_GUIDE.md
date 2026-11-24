@@ -74,6 +74,7 @@ The parameters are seeded once by `SeededParameter` (custom resource, `Overwrite
 | hold-version | `true`/`false` | `mc version hold`, `mc world load` |
 | active-world | `<name>-<created version>` | `mc world new/load` |
 | restore-key | `latest` or an S3 key | `mc restore`; reset by restore |
+| new-world | `none` or `<world-id>\|<survival\|creative>\|<seed>`; copied to WORLD.json on first start | `mc world new` |
 | snapshot-request | `none` or `<ts>\|<label>` | `mc world save`; reset by the sidecar |
 
 ## Changing things safely

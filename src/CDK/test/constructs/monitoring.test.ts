@@ -57,6 +57,7 @@ describe('Monitoring', () => {
       ['alarm status', '"type":"alarm"'],
       ['error log query', 'filter @message like /ERROR|WARN|Exception|FAILED/'],
       ['update/restore log query', 'filter @logStream like /^(update|restore)/'],
+      ['connection attempts', 'Who tried to connect'],
       ['how-to text', 'mc start'],
     ])('shows %s', (_name, fragment) => {
       expect(raw).toContain(fragment);

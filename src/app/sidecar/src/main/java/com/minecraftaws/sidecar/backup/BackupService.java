@@ -47,6 +47,7 @@ public final class BackupService {
     private static final Logger LOG = LoggerFactory.getLogger(BackupService.class);
     private static final Pattern PLAYERS = Pattern.compile("There are (\\d+)");
     private static final Pattern TICK_MS = Pattern.compile("Average time per tick: ([0-9.]+)ms");
+    private static final Pattern SEED = Pattern.compile("Seed: \\[(-?\\d+)\\]");
     private static final Pattern LABEL = Pattern.compile("[A-Za-z0-9_-]{1,40}");
 
     /** Opens (or reuses) an RCON connection; may throw while the server is busy. */
@@ -215,6 +216,9 @@ public final class BackupService {
             Instant now = clock.instant();
             SnapshotKey key = snapshots.upload(world, reason, version, archive, result, now, label);
             WorldMetadata meta = snapshots.metadata(world).orElse(WorldMetadata.fresh(world, version, now));
+            if (meta.seed() == null && rconOk) {
+                meta = meta.withSeed(actualSeed().orElse(null)); // so `mc world list` can show it
+            }
             boolean hold = Boolean.parseBoolean(params.find(Parameters.HOLD_VERSION).orElse("false"));
             snapshots.setMetadata(world, meta.saved(version, playedSinceSnapshot, hold, now));
             if (reason == Reason.AUTO) {
@@ -303,6 +307,16 @@ public final class BackupService {
             Matcher m = TICK_MS.matcher(rcon().command("tick query"));
             return m.find() ? Optional.of(Double.parseDouble(m.group(1))) : Optional.empty();
         } catch (IOException | RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<String> actualSeed() {
+        try {
+            Matcher m = SEED.matcher(rcon().command("seed"));
+            return m.find() ? Optional.of(m.group(1)) : Optional.empty();
+        } catch (IOException | RuntimeException e) {
+            dropConnection();
             return Optional.empty();
         }
     }

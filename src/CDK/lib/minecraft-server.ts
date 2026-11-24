@@ -76,8 +76,6 @@ export interface MinecraftServerProps {
   /** Path to the seed schedule YAML (copied into SSM on first deploy only). */
   readonly scheduleFile?: string;
   readonly backups?: BackupSettings;
-  /** Self-register IP allow list (decision 9: built, off by default). */
-  readonly ipAllowList?: { readonly enabled: boolean };
   readonly alerts?: AlertSettings;
   /** Create the Health and Costs dashboards. @default true */
   readonly dashboards?: boolean;
@@ -193,7 +191,9 @@ export class MinecraftServer extends Construct {
       logGroup: this.server.logGroup,
       reconciler: this.scheduling.reconciler,
       updater: this.updater,
+      allowedIps: this.network.allowedIps,
     });
+    this.output('AllowedIpsListId', { description: 'Managed prefix list edited by `mc ips`', value: this.network.allowedIps.prefixListId });
     this.output('OperatorPolicyArn', {
       description: 'Attach to the IAM user/role of whoever runs the server day to day',
       value: this.control.operatorPolicy.managedPolicyArn,

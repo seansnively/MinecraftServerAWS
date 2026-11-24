@@ -28,10 +28,11 @@ describe('RuntimeConfig', () => {
   const { template } = synthServer();
   const params = seededParams(template);
 
-  test('seeds all eight runtime parameters under /minecraft/<server>/', () => {
+  test('seeds all nine runtime parameters under /minecraft/<server>/', () => {
     expect(Object.keys(params).sort()).toEqual([
       '/minecraft/friends/active-world',
       '/minecraft/friends/hold-version',
+      '/minecraft/friends/new-world',
       '/minecraft/friends/ops',
       '/minecraft/friends/restore-key',
       '/minecraft/friends/schedule',
@@ -71,7 +72,7 @@ describe('RuntimeConfig', () => {
     const statements = seedPolicies
       .flatMap(([, p]) => p.Properties.PolicyDocument.Statement as Array<{ Action: unknown; Resource: unknown }>);
 
-    expect(statements).toHaveLength(8);
+    expect(statements).toHaveLength(9);
     for (const s of statements) {
       expect(s.Resource).not.toBe('*');
       expect(JSON.stringify(s.Resource)).toMatch(/:parameter\/minecraft\/friends\/[a-z-]+"/);

@@ -69,7 +69,8 @@ remove_name() {
 }
 
 # Extract a top-level string/number field from small flat JSON (WORLD.json, LATEST.json, Lambda output).
-json_field() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\{0,1\}\([^\",}]*\)\"\{0,1\}.*/\1/p" | head -1; }
+# A JSON null counts as missing.
+json_field() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\{0,1\}\([^\",}]*\)\"\{0,1\}.*/\1/p" | head -1 | sed '/^null$/d'; }
 
 service_counts() { # -> "desired running pending"
   awst ecs describe-services --cluster "$(out ClusterName)" --services "$(out ServiceName)" \
@@ -95,6 +96,59 @@ latest_release() {
 world_prefix() { printf 'worlds/%s/%s/' "$SERVER" "$1"; }
 world_file()   { aws_ s3 cp "s3://$(out BackupBucketName)/$(world_prefix "$1")$2" - 2>/dev/null || true; }
 world_exists() { [[ -n "$(awst s3api list-objects-v2 --bucket "$(out BackupBucketName)" --prefix "$(world_prefix "$1")" --max-items 1 --query 'Contents[0].Key' 2>/dev/null | grep -v '^None$' || true)" ]]; }
+
+world_ids() {
+  awst s3api list-objects-v2 --bucket "$(out BackupBucketName)" --prefix "worlds/$SERVER/" --delimiter / \
+    --query 'CommonPrefixes[].Prefix' | tr '\t' '\n' | sed -n 's#.*/\([^/_][^/]*\)/$#\1#p'
+}
+world_line() { # id, WORLD.json text
+  local f v=() x
+  for f in gameMode createdVersion lastVersion seed lastPlayedAt; do x="$(printf '%s' "$2" | json_field "$f")"; v[${#v[@]}]="${x:--}"; done
+  [[ "${v[4]}" == "-" ]] && v[4]="never"
+  printf '%-28s %-9s %-8s %-8s %-21s %s' "$1" "${v[0]}" "${v[1]}" "${v[2]}" "${v[3]}" "${v[4]}"
+}
+# "<key> <bytes>" for each save of a world, newest first (sorted by the timestamp in the file name).
+world_saves() {
+  aws_ s3 ls "s3://$(out BackupBucketName)/$(world_prefix "$1")" --recursive \
+    | awk '$4 ~ /\.tar\.gz$/ { n = split($4, p, "/"); print p[n], $4, $3 }' | sort -r | awk '{ print $2, $3 }'
+}
+save_line() { # "<key> <bytes>" -> "2026-11-20 23:00:00  auto  26.3  1.0 MB"
+  printf '%s\n' "$1" | awk '{ n = split($1, p, "/"); f = p[n]; t = substr(f, 12, 8); gsub("-", ":", t); v = f; sub(/^[^_]*_/, "", v); sub(/\.tar\.gz$/, "", v)
+    printf "%s %s  %-10s  Minecraft %-8s %6.1f MB", substr(f, 1, 10), t, p[n-1], v, $2 / 1048576 }'
+}
+pick() { # prompt, max -> chosen number, or nothing for Enter; fails on anything else
+  local answer=""
+  printf '%s' "$1" >&2
+  read -r answer || true
+  [[ -z "$answer" ]] && return 0
+  [[ "$answer" =~ ^[1-9][0-9]{0,3}$ ]] && (( answer <= $2 )) || { echo "'$answer' is not one of the numbers" >&2; return 1; }
+  printf '%s' "$answer"
+}
+load_world() { # id, upgrade(true|false)
+  local id="$1" last
+  world_exists "$id" || die "no world named $id (see: mc world list)"
+  last="$(world_file "$id" WORLD.json | json_field lastVersion)"
+  [[ -n "$last" ]] || last="${id##*-}"
+  # Always start from the world's own version; the update check upgrades it after taking a backup.
+  put_param active-world "$id"; put_param restore-key latest; put_param version "$last"
+  if $2; then
+    put_param hold-version false
+    say "Loaded $id. It will be upgraded to the newest Minecraft version at the next update check (or now: mc start --update)."
+    say "Upgrading is one-way: a backup of the old version is kept in its pre-update backups."
+  else
+    put_param hold-version true
+    say "Loaded $id on Minecraft $last. Automatic updates are paused while it is active (mc version hold off to resume)."
+  fi
+}
+choose_save() { # full key of a save of the active world; opens on the Minecraft version it was saved with
+  local v="${1##*_}"; v="${v%.tar.gz}"
+  if [[ "$v" != "$(param version)" ]]; then
+    put_param version "$v"; put_param hold-version true
+    say "This save is from Minecraft $v, so the server will run $v. Automatic updates are paused (mc version hold off to resume)."
+  fi
+  put_param restore-key "$1"
+  say "OK. The next start (mc start) will restore: $1"
+}
 
 utc_stamp() { date -u +%Y-%m-%dT%H-%M-%SZ; }
 
@@ -128,8 +182,16 @@ mc: control your Minecraft server
   mc players op <name>           give a player admin commands
   mc players deop <name>         take admin commands away
 
+  mc connections [hours]         who tried to connect: username, IP, let in or not (default: last 24 hours)
+  mc ips                         is IP filtering on, and which addresses are allowed
+  mc ips add <address|player>    allow an address (a player name = the address they last joined from)
+  mc ips remove <address|player> stop allowing it
+  mc ips on | off                only let allowed addresses connect / let any address connect
+
   mc world list                  all worlds on this server
-  mc world new <name>            start a fresh world on the newest Minecraft version
+  mc world select                pick a world, then one of its saves, from numbered lists
+  mc world new <name> [--survival|--creative] [--seed <seed>] [--version <v>]
+                                 start a fresh world (default: survival, random seed, newest Minecraft)
   mc world load <world> [--upgrade]  switch to another world (stays on its own version unless --upgrade)
   mc world save [label]          take a backup now that is kept forever
   mc world delete <world>        delete a world (kept in the trash for 30 days)
@@ -321,53 +383,66 @@ cmd_world() {
   local bucket; bucket="$(out BackupBucketName)"
   case "$sub" in
     list)
-      local active; active="$(param active-world)"
+      local active id meta line n=0; active="$(param active-world)"
       say "Worlds on $SERVER:"
-      printf '  %-28s %-10s %-10s %s\n' "WORLD" "CREATED" "LAST" "LAST PLAYED"
-      local prefixes
-      prefixes="$(awst s3api list-objects-v2 --bucket "$bucket" --prefix "worlds/$SERVER/" --delimiter / \
-        --query 'CommonPrefixes[].Prefix' | tr '\t' '\n' | grep -v '^None$' || true)"
-      local shown=false
-      for pfx in $prefixes; do
-        local id meta created last played mark=""
-        id="$(basename "$pfx")"
-        [[ "$id" == _* ]] && continue
+      printf '  %-28s %-9s %-8s %-8s %-21s %s\n' "WORLD" "MODE" "CREATED" "LAST" "SEED" "LAST PLAYED"
+      while read -r id; do
+        [[ -n "$id" ]] || continue
         meta="$(world_file "$id" WORLD.json)"
-        created="$(printf '%s' "$meta" | json_field createdVersion)"; last="$(printf '%s' "$meta" | json_field lastVersion)"
-        played="$(printf '%s' "$meta" | json_field lastPlayedAt)"
-        [[ "$id" == "$active" ]] && mark="  <- active"
-        printf '  %-28s %-10s %-10s %s%s\n' "$id" "${created:--}" "${last:--}" "${played:-never}" "$mark"
-        shown=true
-      done
-      if ! $shown; then printf '  %-28s %-10s %-10s %s\n' "$active" "-" "-" "never  <- active (created on first start)"; fi ;;
+        line="$(world_line "$id" "$meta")"
+        if [[ "$id" == "$active" ]]; then line="$line  <- active"; n=1; fi
+        say "  $line"
+      done < <(world_ids)
+      if (( n == 0 )); then say "  $(world_line "$active" "")  <- active (created on first start)"; fi ;;
     new)
-      local name="${1:-}" version=""
-      [[ "${2:-}" == "--version" ]] && version="${3:-}"
+      local name="${1:-}" version="" mode=survival seed=""; shift || true
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --survival) mode=survival; shift ;;
+          --creative) mode=creative; shift ;;
+          --seed) [[ $# -ge 2 ]] || die "--seed needs a value"; seed="$2"; shift 2 ;;
+          --version) [[ $# -ge 2 ]] || die "--version needs a value"; version="$2"; shift 2 ;;
+          *) die "unknown option $1. usage: mc world new <name> [--survival|--creative] [--seed <seed>] [--version <v>]" ;;
+        esac
+      done
       valid_world_name "$name" || die "world name must be lowercase letters, digits or hyphens (max 24), e.g. survival"
+      [[ -z "$seed" || "$seed" =~ ^[A-Za-z0-9\ _.+-]{1,64}$ ]] || die "seed can only use letters, digits, spaces and _ . + - (max 64)"
       require_stopped
       [[ -n "$version" ]] || version="$(latest_release)"
       [[ -n "$version" ]] || die "couldn't look up the newest Minecraft version; pass one with --version 26.3"
       local id="$name-$version"
       world_exists "$id" && die "world $id already exists. Load it with:  mc world load $id"
+      put_param new-world "$id|$mode|$seed"
       put_param active-world "$id"; put_param version "$version"; put_param hold-version false; put_param restore-key latest
-      say "Created $id. It will be generated the next time the server starts (mc start)." ;;
+      say "Created $id ($mode, seed: ${seed:-random}). It will be generated the next time the server starts (mc start)." ;;
     load)
       local id="${1:-}" upgrade=false
       [[ "${2:-}" == "--upgrade" ]] && upgrade=true
       [[ "$id" =~ ^[a-z][a-z0-9-]*-[0-9]+\.[0-9]+ ]] || die "usage: mc world load <world>   (see: mc world list)"
       require_stopped
-      world_exists "$id" || die "no world named $id (see: mc world list)"
-      local last; last="$(world_file "$id" WORLD.json | json_field lastVersion)"
-      [[ -n "$last" ]] || last="${id##*-}"
-      put_param active-world "$id"; put_param restore-key latest
-      if $upgrade; then
-        put_param hold-version false
-        say "Loaded $id. It will be upgraded to the newest Minecraft version when the next update check runs."
-        say "Upgrading is one-way: a backup of the old version is kept in its pre-update backups."
-      else
-        put_param version "$last"; put_param hold-version true
-        say "Loaded $id on Minecraft $last. Automatic updates are paused while it is active (mc version hold off to resume)."
-      fi ;;
+      load_world "$id" "$upgrade" ;;
+    select)
+      require_stopped
+      local ids=() id n=0 choice
+      while read -r id; do [[ -n "$id" ]] && ids[${#ids[@]}]="$id"; done < <(world_ids)
+      (( ${#ids[@]} > 0 )) || die "there are no saved worlds yet. Start the server once, or: mc world new <name>"
+      say "Worlds:"
+      for id in "${ids[@]}"; do n=$((n + 1)); say "  $n) $(world_line "$id" "$(world_file "$id" WORLD.json)")"; done
+      choice="$(pick "Which world? (number, Enter to cancel) " "$n")" || die "cancelled"
+      [[ -n "$choice" ]] || die "cancelled"
+      id="${ids[$((choice - 1))]}"
+      local saves=() key size
+      while read -r key size; do [[ -n "$key" ]] && saves[${#saves[@]}]="$key $size"; done < <(world_saves "$id" | head -20)
+      local save="latest"
+      if (( ${#saves[@]} > 0 )); then
+        say "Saves of $id (newest first, times are UTC):"
+        n=0
+        for key in "${saves[@]}"; do n=$((n + 1)); say "  $n) $(save_line "$key")"; done
+        choice="$(pick "Which save? (number, Enter for where you left off) " "$n")" || die "cancelled"
+        if [[ -n "$choice" ]]; then save="${saves[$((choice - 1))]}"; save="${save%% *}"; fi
+      fi
+      load_world "$id" false
+      if [[ "$save" != latest ]]; then choose_save "$save"; fi ;;
     save)
       local label; label="$(printf '%s' "${*:-}" | tr ' ' '-' | tr -cd 'A-Za-z0-9_-' | cut -c1-40)"
       local world; world="$(param active-world)"
@@ -402,7 +477,7 @@ cmd_world() {
       fi
       aws_ s3 rm "s3://$bucket/$(world_prefix "$id")" --recursive --only-show-errors
       say "Deleted $id." ;;
-    *) die "usage: mc world list|new|load|save|delete" ;;
+    *) die "usage: mc world list|select|new|load|save|delete" ;;
   esac
 }
 
@@ -424,8 +499,111 @@ cmd_restore() {
     local world; world="$(printf '%s' "$key" | cut -d/ -f3)"
     [[ "$world" == "$(param active-world)" ]] || die "that backup belongs to $world. Load it first:  mc world load $world"
   fi
-  put_param restore-key "$key"
-  say "OK. The next start (mc start) will restore: $key"
+  if [[ "$key" == latest ]]; then
+    local last; last="$(world_file "$(param active-world)" WORLD.json | json_field lastVersion)"
+    put_param restore-key latest
+    if [[ -n "$last" ]]; then put_param version "$last"; fi
+    say "OK. The next start (mc start) continues where you left off."
+  else
+    choose_save "$key"
+  fi
+}
+
+# "2026-11-27 03:40:00  player  ip  RESULT" per attempt since $1 hours ago, oldest first.
+# Patterns are anchored to the server's own log lines, so chat messages can't fake an entry.
+connection_attempts() {
+  local since=$(( ($(date +%s) - $1 * 3600) * 1000 )) ts msg when result
+  local denied='\]: ([A-Za-z0-9_]{1,16}) \(/([0-9.]+):[0-9]+\) lost connection: (.*)$'
+  local joined='\]: ([A-Za-z0-9_]{1,16})\[/([0-9.]+):[0-9]+\] logged in with entity id'
+  local server='\[Server thread/INFO\]: [A-Za-z0-9_]{1,16} ?[[(]/'
+  awst logs filter-log-events --log-group-name "$(out LogGroupName)" --log-stream-name-prefix minecraft --start-time "$since" \
+    --filter-pattern '?"lost connection" ?"logged in with entity id"' --query 'events[].[timestamp,message]' |
+  while IFS=$'\t' read -r ts msg; do
+    [[ "$ts" =~ ^[0-9]+$ && "$msg" =~ $server ]] || continue
+    if [[ "$msg" =~ $joined ]]; then result="JOINED"
+    elif [[ "$msg" =~ $denied ]]; then
+      case "${BASH_REMATCH[3]}" in
+        *"not white-listed"*) result="REFUSED: not on the player list" ;;
+        *) result="FAILED: did not finish signing in (name not verified)" ;;
+      esac
+    else continue; fi
+    when="$(date -r $((ts / 1000)) '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date -d "@$((ts / 1000))" '+%Y-%m-%d %H:%M:%S')"
+    printf '%s\t%s\t%s\t%s\n' "$when" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$result"
+  done
+}
+
+cmd_connections() {
+  load_server
+  local hours="${1:-24}" rows
+  [[ "$hours" =~ ^[1-9][0-9]{0,2}$ ]] || die "usage: mc connections [hours]   (1-720)"
+  rows="$(connection_attempts "$hours")"
+  say "Connection attempts in the last $hours hours:"
+  if [[ -z "$rows" ]]; then say "  (none)"
+  else printf '%s\n' "$rows" | awk -F'\t' '{ printf "  %s  %-16s  %-15s  %s\n", $1, $2, $3, $4 }'; fi
+  if [[ -z "$(ips_entries | awk -F'\t' '$1 == "0.0.0.0/0"')" ]]; then
+    say "Note: IP filtering is on. Addresses that aren't allowed are blocked before they reach the server, so they can't appear here."
+  fi
+}
+
+ips_entries() {
+  awst ec2 get-managed-prefix-list-entries --prefix-list-id "$(out AllowedIpsListId)" --query 'Entries[].[Cidr,Description]' | { grep -v '^None$' || true; }
+}
+ips_modify() {
+  local v; v="$(awst ec2 describe-managed-prefix-lists --prefix-list-ids "$(out AllowedIpsListId)" --query 'PrefixLists[0].Version')"
+  awst ec2 modify-managed-prefix-list --prefix-list-id "$(out AllowedIpsListId)" --current-version "$v" "$@" >/dev/null
+}
+valid_ip() {
+  local o; [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+  for o in "${BASH_REMATCH[@]:1}"; do (( 10#$o <= 255 )) || return 1; done
+}
+
+cmd_ips() {
+  load_server
+  local sub="${1:-list}" who="${2:-}" entries cidr desc open=false
+  entries="$(ips_entries)"
+  if [[ -n "$(awk -F'\t' '$1 == "0.0.0.0/0"' <<<"$entries")" ]]; then open=true; fi
+  local others; others="$(awk -F'\t' '$1 != "" && $1 != "0.0.0.0/0"' <<<"$entries")"
+  case "$sub" in
+    list)
+      if $open; then say "IP filtering is OFF: any address can reach the server (the player list still applies)."
+      else say "IP filtering is ON: only these addresses can reach the server."; fi
+      say "Allowed addresses:"
+      if [[ -z "$others" ]]; then say "  (none)"; else awk -F'\t' '{ printf "  %-18s %s\n", $1, $2 }' <<<"$others"; fi ;;
+    add)
+      desc="${3:-}"
+      if valid_ip "$who"; then cidr="$who/32"
+      elif valid_player "$who"; then
+        local ip; ip="$(connection_attempts 720 | awk -F'\t' -v p="$(lower "$who")" 'tolower($2) == p && $4 == "JOINED" { ip = $3 } END { print ip }')"
+        [[ -n "$ip" ]] || die "$who hasn't joined in the last 30 days, so their address isn't known. Use the address: mc ips add 1.2.3.4 $who"
+        cidr="$ip/32"; desc="$who"
+      else die "usage: mc ips add <address like 1.2.3.4> [name]   or   mc ips add <player>"; fi
+      desc="$(printf '%s' "${desc:-added by hand}" | tr -cd 'A-Za-z0-9 _-' | cut -c1-40)"
+      if [[ -n "$(awk -F'\t' -v c="$cidr" '$1 == c' <<<"$others")" ]]; then say "${cidr%/32} is already allowed."; return 0; fi
+      ips_modify --add-entries "Cidr=$cidr,Description=$desc"
+      say "Allowed ${cidr%/32} ($desc)."
+      if $open; then say "IP filtering is still off. Turn it on with:  mc ips on"; fi ;;
+    remove)
+      [[ -n "$who" ]] || die "usage: mc ips remove <address|player>"
+      local doomed; doomed="$(awk -F'\t' -v w="$(lower "$who")" '$1 == w || $1 == w "/32" || tolower($2) == w { print $1 }' <<<"$others")"
+      [[ -n "$doomed" ]] || die "$who is not in the allowed addresses (see: mc ips)"
+      if ! $open && [[ "$(wc -l <<<"$doomed")" -ge "$(wc -l <<<"$others")" ]]; then
+        die "that is the last allowed address, so nobody could connect. Turn filtering off first:  mc ips off"
+      fi
+      local args=()
+      while read -r cidr; do args[${#args[@]}]="Cidr=$cidr"; done <<<"$doomed"
+      ips_modify --remove-entries "${args[@]}"
+      say "No longer allowed: $(printf '%s' "$doomed" | tr '\n' ' ')" ;;
+    on)
+      if ! $open; then say "IP filtering is already on."; return 0; fi
+      [[ -n "$others" ]] || die "no addresses are allowed yet, so nobody could connect. Add some first:  mc ips add <address|player>"
+      ips_modify --remove-entries "Cidr=0.0.0.0/0"
+      say "IP filtering is ON. Only the addresses in 'mc ips' can connect. If someone's home address changes, add the new one." ;;
+    off)
+      if $open; then say "IP filtering is already off."; return 0; fi
+      ips_modify --add-entries "Cidr=0.0.0.0/0,Description=everyone"
+      say "IP filtering is OFF. Any address can reach the server; the player list still decides who gets in." ;;
+    *) die "usage: mc ips [list|add|remove|on|off]" ;;
+  esac
 }
 
 cmd_version() {
@@ -483,6 +661,8 @@ main() {
     schedule) cmd_schedule "$@" ;;
     players|player) cmd_players "$@" ;;
     world|worlds) cmd_world "$@" ;;
+    connections) cmd_connections "$@" ;;
+    ips|ip) cmd_ips "$@" ;;
     backups) cmd_backups "$@" ;;
     restore) cmd_restore "$@" ;;
     version) cmd_version "$@" ;;

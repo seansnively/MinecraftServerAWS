@@ -344,3 +344,7 @@ Layout:
   - Docs: README, docs/FIRST_DEPLOY.md (tools, settings, deploy, one-time account settings, verification checklist, updates, teardown), docs/OPERATOR_GUIDE.md (non-technical), docs/DEVELOPER_GUIDE.md.
   - Claude skills in `claude/capabilities/`: minecraft-server-control, -schedule, -players, -worlds, -server-admin. Symlinked into `.claude/skills/`.
   - **Not done until there is a real deploy:** TASKS 5.6 (end-to-end checklist in FIRST_DEPLOY.md), 5.7 (cost check), 7.6 (test the skills against the deployed stack). PowerShell tests still need `pwsh`.
+- **2026-11-23: world select/mode/seed, connections, IP filtering, quick reference.**
+  - Real 26.3 log lines: refused = `NAME (/IP:PORT) lost connection: You are not white-listed on this server!`; not signed in = `... lost connection: Disconnected`. The success line (`NAME[/IP:PORT] logged in with entity id`) was NOT exercised against the real server; check at first deploy.
+  - Fixed: `world load --upgrade` skipped the pre-update backup; pre-update saves could not be restored; `mc restore` of an older version.
+  - `mc.ps1` mirrors all of this but has still never been run (no pwsh).

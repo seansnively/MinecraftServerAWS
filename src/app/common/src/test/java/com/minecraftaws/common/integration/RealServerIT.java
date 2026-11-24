@@ -42,6 +42,10 @@ class RealServerIT {
         Path base = Files.createDirectories(Path.of("build", "it-data").toAbsolutePath());
         data = Files.createTempDirectory(base, "mc");
         Files.setPosixFilePermissions(data, java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
+        // What the restore container writes; the image must keep it.
+        Files.writeString(data.resolve("server.properties"), "gamemode=creative\nlevel-seed=12345\n");
+        Files.setPosixFilePermissions(data.resolve("server.properties"),
+                java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-"));
         server = new GenericContainer<>(DockerImageName.parse(IMAGE))
                 .withEnv("EULA", "TRUE")
                 .withEnv("TYPE", "VANILLA")
@@ -80,6 +84,16 @@ class RealServerIT {
         try (RconClient c = rcon()) {
             assertThat(c.command("list")).startsWith("There are 0 of a max of");
         }
+    }
+
+    @Test
+    @Order(2)
+    void gameModeAndSeedFromServerPropertiesAreKept() throws IOException {
+        try (RconClient c = rcon()) {
+            assertThat(c.command("seed")).contains("Seed: [12345]");
+            assertThat(c.command("defaultgamemode creative")).containsIgnoringCase("creative");
+        }
+        assertThat(Files.readString(data.resolve("server.properties"))).contains("gamemode=creative", "log-ips=true");
     }
 
     @Test

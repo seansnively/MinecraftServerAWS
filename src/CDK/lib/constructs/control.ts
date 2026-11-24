@@ -1,4 +1,5 @@
 import * as cdk from 'aws-cdk-lib/core';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
@@ -17,6 +18,7 @@ export interface ControlProps {
   readonly logGroup: logs.ILogGroup;
   readonly reconciler: lambda.IFunction;
   readonly updater: Updater;
+  readonly allowedIps: ec2.IPrefixList;
 }
 
 /**
@@ -137,6 +139,16 @@ export class Control extends Construct {
           actions: ['logs:FilterLogEvents', 'logs:GetLogEvents', 'logs:StartLiveTail', 'logs:DescribeLogStreams',
             'logs:StartQuery', 'logs:GetQueryResults'],
           resources: [props.logGroup.logGroupArn, `${props.logGroup.logGroupArn}:*`],
+        }),
+        new iam.PolicyStatement({
+          sid: 'IpAllowList',
+          actions: ['ec2:GetManagedPrefixListEntries', 'ec2:ModifyManagedPrefixList'],
+          resources: [arn('ec2', 'prefix-list', props.allowedIps.prefixListId)],
+        }),
+        new iam.PolicyStatement({
+          sid: 'IpAllowListVersion',
+          actions: ['ec2:DescribeManagedPrefixLists'],
+          resources: ['*'], // Describe* has no resource-level permissions
         }),
         new iam.PolicyStatement({
           sid: 'DescribeLogGroups',

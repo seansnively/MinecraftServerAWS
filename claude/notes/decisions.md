@@ -12,7 +12,7 @@ Source of analysis: `research.md`. Decision numbers match its "Key decisions to 
 | 2 | EC2 shape | ASG min 0 / max 1. Instance terminated on stop; world lives in S3. | ✅ Delegated to Claude | 2026-11-21 |
 | 3 | Scale mechanism | ECS capacity provider with managed scaling and managed termination protection. One knob: service desiredCount. | ✅ Delegated to Claude | 2026-11-21 |
 | 6 | Schedule editing | **No redeploy.** `schedule.yaml` lives in an SSM parameter. A reconciler Lambda validates it and syncs the EventBridge Scheduler group. | ✅ Confirmed by user | 2026-11-21 |
-| 9 | IP allow list | Off at launch. Built behind a prop (self-register link + managed prefix list) so it can be enabled later. | ✅ Confirmed by user | 2026-11-21 |
+| 9 | IP allow list | Off at launch. **Correction 2026-11-23:** the earlier `ipAllowList` prop did nothing and no register link existed. Now a managed prefix list, always on the security group, with 0.0.0.0/0 meaning off; edited with `mc ips` (no redeploy). | ✅ Off confirmed by user 2026-11-21 | 2026-11-23 |
 | 10 | Whitelist identity | Operator gives usernames. A tool resolves them to UUIDs, which are stored in SSM. SYNCHRONIZE mode, enforce on, online mode on. | ✅ Confirmed by user | 2026-11-21 |
 | 11 | Spot | **No Spot.** On-demand only (user: "needs dedicated compute"). Default (shared) tenancy, not paid Dedicated Instances. No Spot prop exposed. | ✅ Confirmed by user | 2026-11-21 |
 | 12 | Dashboards | Two CloudWatch dashboards: **Service Health** and **Costs** (details in TASKS 3.18/3.19) | ✅ Requested by user | 2026-11-21 |
@@ -27,6 +27,7 @@ Source of analysis: `research.md`. Decision numbers match its "Key decisions to 
 | 21 | Java image build | Multi-stage Dockerfile runs the Gradle wrapper inside Docker, so `cdk deploy` builds everything with no separate Gradle step | ✅ Claude's call | 2026-11-21 |
 | 22 | Schedule mechanics | The reconciler expands the YAML into concrete one-time `at()` schedules for a rolling 21-day horizon, re-planned nightly, on every edit, and on deploy. This replaces recurring cron rules: skips, one-offs, midnight windows and DST become date arithmetic. | ✅ Claude's call | 2026-11-21 |
 | 23 | Monitoring scope | Billing metrics (SEARCH per service) + AWS Budget instead of a Cost Explorer widget Lambda; account-wide budget ($15) until the cost-allocation tag is activated | ✅ Claude's call | 2026-11-21 |
+| 24 | World options and saves | `mc world new --creative/--seed`, `mc world select`; mode and seed live in WORLD.json and restore writes them to server.properties. An explicitly chosen older save runs on its own version, so upgrades can be undone. | ✅ Requested by user | 2026-11-23 |
 
 ## Notes
 - **Cost dashboard data sources.**

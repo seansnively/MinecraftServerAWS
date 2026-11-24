@@ -188,6 +188,42 @@ class RestoreCommandTest {
     }
 
     @Test
+    void newWorldGetsItsChosenModeAndSeedAndKeepsThemLater() throws IOException {
+        params.put(Parameters.NEW_WORLD, "main-26.3|creative|-4242");
+        assertThat(restore()).isZero();
+        assertThat(data.resolve("server.properties")).hasContent("gamemode=creative\nlevel-seed=-4242\n");
+
+        params.put(Parameters.NEW_WORLD, "other-26.3|survival|7");
+        assertThat(restore()).isZero();
+        assertThat(data.resolve("server.properties")).hasContent("gamemode=creative\nlevel-seed=-4242\n");
+    }
+
+    @Test
+    void optionsMeantForAnotherWorldAreIgnored() throws IOException {
+        params.put(Parameters.NEW_WORLD, "other-26.3|creative|7");
+        assertThat(restore()).isZero();
+        assertThat(data.resolve("server.properties")).hasContent("gamemode=survival\nlevel-seed=\n");
+    }
+
+    @Test
+    void unsafeSeedIsRefused() throws IOException {
+        params.put(Parameters.NEW_WORLD, "main-26.3|creative|1\nonline-mode=false");
+        assertThat(restore()).isEqualTo(RestoreCommand.BAD_CONFIG);
+    }
+
+    @Test
+    void anUpgradeCanBeUndoneByChoosingThePreUpdateBackup() throws IOException {
+        SnapshotKey before = snapshot(store, tmp, MAIN, Reason.PRE_UPDATE, "26.3", t(0), "before");
+        snapshot(store, tmp, MAIN, Reason.SHUTDOWN, "26.4", t(30), "after");
+        store.setMetadata(MAIN, WorldMetadata.fresh(MAIN, "26.4", t(0)));
+        params.put(Parameters.RESTORE_KEY, before.toKey());
+
+        assertThat(restore()).isZero();
+        assertThat(level()).isEqualTo("before");
+        assertThat(store.metadata(MAIN).orElseThrow().lastVersion()).isEqualTo("26.3");
+    }
+
+    @Test
     void emptyPlayerListMeansNobodyCanJoin() throws IOException {
         params.put(Parameters.WHITELIST, "-");
         params.put(Parameters.OPS, "-");

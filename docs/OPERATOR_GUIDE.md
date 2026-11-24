@@ -4,6 +4,8 @@ This guide is for whoever runs the server day to day. You don't need to know AWS
 
 > **Tip:** if you use Claude Code, it can do all of this for you. Just ask, e.g. "start the Minecraft server" or "add Steve to the whitelist". See [the Claude capabilities](../claude/capabilities/README.md).
 
+Just need a quick answer? See the [quick reference FAQ](QUICK_REFERENCE.md).
+
 ## Contents
 - [One-time setup](#one-time-setup)
 - [Everyday commands](#everyday-commands)
@@ -96,6 +98,18 @@ The update check runs about 20 minutes before each session, and the server start
 - If the server is running, changes apply within about a minute.
 - Removed players are kicked.
 
+### Who tried to connect, and IP filtering
+
+| What you want | Type |
+|---|---|
+| Who tried to connect (username, IP, outcome) | `mc connections` or `mc connections 72` (hours) |
+| Is IP filtering on? Which addresses are allowed? | `mc ips` |
+| Allow the address a player last joined from | `mc ips add Steve` |
+| Allow an address directly | `mc ips add 1.2.3.4 Steve` |
+| Only let allowed addresses connect / let any connect | `mc ips on` / `mc ips off` |
+
+IP filtering starts **off**: anyone can reach the server, but only listed players get in. With it on, blocked addresses never reach the server, so they don't show in `mc connections`. Names marked FAILED were never verified and may be fake. It is IPv4 only, up to 39 addresses, and home addresses change from time to time.
+
 ## Worlds
 
 A server can keep several worlds; one is "active". World names end with the Minecraft version they were **created** on, e.g. `main-26.3`.
@@ -103,7 +117,9 @@ A server can keep several worlds; one is "active". World names end with the Mine
 | What you want | Type |
 |---|---|
 | List worlds (shows created/last version, last played) | `mc world list` |
-| Start a brand-new world on the newest Minecraft | `mc world new survival` (makes `survival-26.4`, for example) |
+| Pick a world and one of its saves from a numbered list | `mc world select` |
+| Start a brand-new survival world on the newest Minecraft | `mc world new adventure` (makes `adventure-26.4`, for example) |
+| Creative, with a seed | `mc world new build --creative --seed 12345` |
 | Start a new world on a specific version | `mc world new retro --version 26.2` |
 | Switch to another world | `mc world load main-26.3` |
 | Switch and let it update to the newest Minecraft | `mc world load main-26.3 --upgrade` |

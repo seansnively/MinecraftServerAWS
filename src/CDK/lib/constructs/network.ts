@@ -3,14 +3,13 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Construct } from 'constructs';
 
 export const MINECRAFT_PORT = 25565;
+/** Prefix-list capacity; counts toward the 60-rules-per-security-group quota. */
+export const MAX_ALLOWED_IPS = 40;
+/** While this entry is in the list, IP filtering is off. */
+export const OPEN_TO_ALL = '0.0.0.0/0';
 
 export interface NetworkProps {
   readonly serverName: string;
-  /**
-   * When set, only these source addresses may reach the game port (IP allow list, decision 9).
-   * When omitted, the game port is open to the internet; the player whitelist does the gatekeeping.
-   */
-  readonly allowedPrefixList?: ec2.IPrefixList;
 }
 
 /**
@@ -20,12 +19,16 @@ export interface NetworkProps {
  *   Mojang/ECR/AWS APIs through its public IP and the internet gateway.
  * - Free S3 gateway endpoint, so snapshot traffic stays on the AWS network.
  * - Security group: only TCP 25565 inbound. RCON (25575) is never opened; the sidecar reaches it on localhost.
- * - One Elastic IP (RETAIN). The EIP-attach Lambda associates it with each new instance at launch.
+ * - One Elastic IP (RETAIN). Instance user data attaches it at boot.
+ * - IP allow list: the game port only accepts addresses in `allowedIps` (a managed prefix list). It ships with
+ *   0.0.0.0/0 in it (= off). `mc ips` edits the entries directly, so no redeploy; CloudFormation leaves them
+ *   alone as long as the entries in this template don't change.
  */
 export class Network extends Construct {
   public readonly vpc: ec2.Vpc;
   public readonly securityGroup: ec2.SecurityGroup;
   public readonly elasticIp: ec2.CfnEIP;
+  public readonly allowedIps: ec2.PrefixList;
 
   constructor(scope: Construct, id: string, props: NetworkProps) {
     super(scope, id);
@@ -47,16 +50,13 @@ export class Network extends Construct {
       description: `Minecraft ${props.serverName}: game port only`,
       allowAllOutbound: true, // Mojang session/auth + downloads, ECR, S3, SSM, CloudWatch
     });
-    const peer = props.allowedPrefixList
-      ? ec2.Peer.prefixList(props.allowedPrefixList.prefixListId)
-      : ec2.Peer.anyIpv4();
-    this.securityGroup.addIngressRule(peer, ec2.Port.tcp(MINECRAFT_PORT), 'Minecraft Java Edition');
-    if (!props.allowedPrefixList) {
-      cdk.Validations.of(this.securityGroup).acknowledge({
-        id: 'AwsSolutions-EC23',
-        reason: 'Public game server; access is enforced by online-mode auth + an enforced whitelist (IP allow list is opt-in).',
-      });
-    }
+    this.allowedIps = new ec2.PrefixList(this, 'AllowedIps', {
+      prefixListName: `minecraft-${props.serverName}-allowed-ips`,
+      addressFamily: ec2.AddressFamily.IP_V4,
+      maxEntries: MAX_ALLOWED_IPS,
+      entries: [{ cidr: OPEN_TO_ALL, description: 'everyone' }],
+    });
+    this.securityGroup.addIngressRule(ec2.Peer.prefixList(this.allowedIps.prefixListId), ec2.Port.tcp(MINECRAFT_PORT), 'Minecraft Java Edition');
 
     this.elasticIp = new ec2.CfnEIP(this, 'ElasticIp', {
       domain: 'vpc',

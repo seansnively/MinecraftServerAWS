@@ -75,6 +75,9 @@ Then go through this checklist. It's also TASKS 5.6, and the results go in `clau
 - [ ] Join from Minecraft with a whitelisted account at the `ServerAddress`.
 - [ ] A non-whitelisted account is refused ("You are not white-listed on this server").
 - [ ] `mc players add <name>` while running: they can join within about a minute.
+- [ ] `mc connections` shows the refused attempt and the successful join, with their public IPs.
+- [ ] `mc ips add <you>`, `mc ips on`: you can still join, another network can't. Then `mc ips off` if you don't want it.
+- [ ] A `--creative --seed 12345` world starts in creative with that seed (`/seed`).
 - [ ] After 15+ minutes of play, `mc backups` lists an `auto/` backup and the Health dashboard shows it.
 - [ ] `mc world save test` creates a `manual/` backup.
 - [ ] `mc stop` finishes with "The world is backed up", and `mc backups` lists a `shutdown/` backup.

@@ -9,6 +9,7 @@ const state = JSON.parse(fs.readFileSync(file, 'utf8'));
 state.calls ??= [];
 state.params ??= {};
 state.s3 ??= {};
+state.ips ??= [['0.0.0.0/0', 'everyone']];
 state.service ??= { desired: 0, running: 0, pending: 0 };
 
 // Normalize: drop global options, collect --flag value / --flag=value pairs.
@@ -116,6 +117,19 @@ switch (`${service} ${op}`) {
   case 's3 ls': {
     const prefix = rest[0].replace(/^s3:\/\/[^/]+\//, '');
     for (const k of Object.keys(state.s3).filter((k) => k.startsWith(prefix)).sort()) out.push(`2026-11-21 19:45:00    1048576 ${k}`);
+    break;
+  }
+  case 'logs filter-log-events': out.push(...(state.logEvents ?? [])); break;
+  case 'ec2 get-managed-prefix-list-entries': out.push(...state.ips.map((e) => e.join('\t'))); break;
+  case 'ec2 describe-managed-prefix-lists': out.push('7'); break;
+  case 'ec2 modify-managed-prefix-list': {
+    const parse = (v) => Object.fromEntries(String(v).split(',').map((kv) => kv.split('=')));
+    if (opts['add-entries']) { const e = parse(opts['add-entries']); state.ips.push([e.Cidr, e.Description]); }
+    if (opts['remove-entries']) {
+      const gone = [opts['remove-entries'], ...rest].map((v) => parse(v).Cidr);
+      state.ips = state.ips.filter(([c]) => !gone.includes(c));
+    }
+    out.push('ok');
     break;
   }
   case 'logs tail': out.push('2026-11-21T19:45:00 [Server thread/INFO]: Done (3.2s)!'); break;

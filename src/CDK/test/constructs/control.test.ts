@@ -35,6 +35,10 @@ const CLI_TO_IAM: Record<string, string[]> = {
   's3 cp': ['s3:GetObject'],
   's3 rm': ['s3:ListBucket', 's3:DeleteObject'],
   's3 ls': ['s3:ListBucket'],
+  'logs filter-log-events': ['logs:FilterLogEvents'],
+  'ec2 get-managed-prefix-list-entries': ['ec2:GetManagedPrefixListEntries'],
+  'ec2 describe-managed-prefix-lists': ['ec2:DescribeManagedPrefixLists'],
+  'ec2 modify-managed-prefix-list': ['ec2:ModifyManagedPrefixList'],
   'logs tail': ['logs:StartLiveTail', 'logs:FilterLogEvents'],
   'sts get-caller-identity': [],
 };
@@ -69,7 +73,7 @@ describe('Control', () => {
 
     test('allows every AWS call the bash mc script makes', () => {
       const script = fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'mc'), 'utf8');
-      const calls = new Set([...script.matchAll(/\b(?:awst|aws_) (cloudformation|ssm|ecs|lambda|s3api|s3|logs|sts) ([a-z0-9-]+)/g)]
+      const calls = new Set([...script.matchAll(/\b(?:awst|aws_) (cloudformation|ssm|ecs|lambda|s3api|s3|logs|sts|ec2) ([a-z0-9-]+)/g)]
         .map((m) => `${m[1]} ${m[2]}`));
       expect(calls.size).toBeGreaterThan(10);
       for (const call of calls) {
@@ -82,7 +86,7 @@ describe('Control', () => {
 
     test('the PowerShell script makes the same kinds of calls', () => {
       const ps = fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'mc.ps1'), 'utf8');
-      const calls = new Set([...ps.matchAll(/@\('(cloudformation|ssm|ecs|lambda|s3api|s3|logs|sts)', '([a-z0-9-]+)'/g)]
+      const calls = new Set([...ps.matchAll(/@\('(cloudformation|ssm|ecs|lambda|s3api|s3|logs|sts|ec2)', '([a-z0-9-]+)'/g)]
         .map((m) => `${m[1]} ${m[2]}`));
       for (const call of calls) {
         expect(CLI_TO_IAM).toHaveProperty([call]);
@@ -100,12 +104,12 @@ describe('Control', () => {
       expect(text).toContain('/worlds/friends/*');
       expect(text).toContain(':service/minecraft-friends/minecraft-friends');
       const wildcard = statements.filter((s) => s.Resource === '*').map((s) => s.Sid);
-      expect(wildcard.sort()).toEqual(['DescribeLogGroups', 'RunbookStatusAndDashboards', 'TaskStatus']);
+      expect(wildcard.sort()).toEqual(['DescribeLogGroups', 'IpAllowListVersion', 'RunbookStatusAndDashboards', 'TaskStatus']);
     });
 
     test('cannot deploy or change infrastructure', () => {
       for (const a of allowed) {
-        expect(a).not.toMatch(/^(cloudformation:(Create|Update|Delete)|iam:(Create|Put|Attach)|ec2:|s3:\*|.*:\*$)/);
+        expect(a).not.toMatch(/^(cloudformation:(Create|Update|Delete)|iam:(Create|Put|Attach)|ec2:(?!.*ManagedPrefixList)|s3:\*|.*:\*$)/);
       }
     });
   });

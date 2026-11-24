@@ -84,11 +84,18 @@ public final class RestoreCommand {
         LOG.info("Preparing world {} for Minecraft {} (restore-key={})", world, version, restoreKey);
 
         Optional<WorldMetadata> meta = snapshots.metadata(world);
-        if (meta.isPresent() && MinecraftVersions.compare(meta.get().lastVersion(), version) > 0) {
+        NewWorldOptions options;
+        try {
+            options = NewWorldOptions.parse(params.find(Parameters.NEW_WORLD), world);
+        } catch (IllegalArgumentException e) {
+            return abort(BAD_CONFIG, "Minecraft server settings are invalid", e.getMessage());
+        }
+        boolean specific = !Parameters.LATEST.equals(restoreKey);
+        // An explicitly chosen backup is judged by its own version below, so an upgrade can be undone.
+        if (!specific && meta.isPresent() && MinecraftVersions.compare(meta.get().lastVersion(), version) > 0) {
             return refuseDowngrade(world, meta.get().lastVersion(), version);
         }
 
-        boolean specific = !Parameters.LATEST.equals(restoreKey);
         if (!specific && localWorldIs(world)) {
             LOG.info("World {} is already on local disk (same instance restart); keeping it", world);
         } else {
@@ -131,9 +138,15 @@ public final class RestoreCommand {
             Files.writeString(config.worldMarker(), world.toString(), StandardCharsets.UTF_8);
         }
 
-        if (meta.isEmpty()) {
-            snapshots.setMetadata(world, WorldMetadata.fresh(world, version, clock.instant()));
+        WorldMetadata current = meta.orElseGet(() ->
+                WorldMetadata.fresh(world, version, clock.instant(), options.gameMode(), options.seed()));
+        if (specific) {
+            current = current.rolledBackTo(version);
         }
+        if (meta.isEmpty() || specific) {
+            snapshots.setMetadata(world, current);
+        }
+        writeServerProperties(current);
         writePlayerFiles();
         if (specific) {
             params.put(Parameters.RESTORE_KEY, Parameters.LATEST);
@@ -185,6 +198,16 @@ public final class RestoreCommand {
         } finally {
             WorldArchiver.deleteTree(work);
         }
+    }
+
+    /**
+     * Per-world settings. The itzg image keeps these two (MODE/SEED are not set in its environment) and adds
+     * everything else from its environment (verified by RealServerIT).
+     */
+    private void writeServerProperties(WorldMetadata meta) throws IOException {
+        Files.writeString(config.dataDir().resolve("server.properties"),
+                "gamemode=" + meta.gameMode() + "\nlevel-seed=" + (meta.seed() == null ? "" : meta.seed()) + "\n",
+                StandardCharsets.UTF_8);
     }
 
     private void writePlayerFiles() throws IOException {

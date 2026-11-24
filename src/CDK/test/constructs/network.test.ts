@@ -1,8 +1,5 @@
-import * as cdk from 'aws-cdk-lib/core';
-import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import { Match, Template } from 'aws-cdk-lib/assertions';
-import { Network } from '../../lib/constructs/network';
-import { NO_BUNDLING, synthServer, TEST_ENV } from '../helpers';
+import { Match } from 'aws-cdk-lib/assertions';
+import { synthServer } from '../helpers';
 
 describe('Network', () => {
   const { template } = synthServer();
@@ -21,11 +18,19 @@ describe('Network', () => {
     });
   });
 
-  test('security group opens only TCP 25565 inbound', () => {
-    template.hasResourceProperties('AWS::EC2::SecurityGroup', {
-      SecurityGroupIngress: [
-        { IpProtocol: 'tcp', FromPort: 25565, ToPort: 25565, CidrIp: '0.0.0.0/0', Description: 'Minecraft Java Edition' },
-      ],
+  test('the only inbound rule is TCP 25565 from the IP allow list', () => {
+    template.resourceCountIs('AWS::EC2::SecurityGroupIngress', 1);
+    template.hasResourceProperties('AWS::EC2::SecurityGroupIngress', {
+      IpProtocol: 'tcp', FromPort: 25565, ToPort: 25565, SourcePrefixListId: Match.anyValue(),
+    });
+    for (const sg of Object.values(template.findResources('AWS::EC2::SecurityGroup'))) {
+      expect(sg.Properties.SecurityGroupIngress).toBeUndefined();
+    }
+  });
+
+  test('the IP allow list ships switched off (open to all) with room for players', () => {
+    template.hasResourceProperties('AWS::EC2::PrefixList', {
+      AddressFamily: 'IPv4', MaxEntries: 40, Entries: [{ Cidr: '0.0.0.0/0', Description: 'everyone' }],
     });
   });
 
@@ -42,21 +47,5 @@ describe('Network', () => {
       DeletionPolicy: 'Retain',
       UpdateReplacePolicy: 'Retain',
     });
-  });
-
-  test('IP allow list restricts the game port to a prefix list', () => {
-    const stack = new cdk.Stack(new cdk.App({ context: NO_BUNDLING }), 'S', { env: TEST_ENV });
-    const list = new ec2.PrefixList(stack, 'Allowed', { maxEntries: 20 });
-    new Network(stack, 'Net', { serverName: 'friends', allowedPrefixList: list });
-
-    const t = Template.fromStack(stack);
-    // A token peer is rendered as a standalone ingress resource.
-    t.hasResourceProperties('AWS::EC2::SecurityGroupIngress', {
-      IpProtocol: 'tcp', FromPort: 25565, ToPort: 25565, SourcePrefixListId: Match.anyValue(),
-    });
-    t.resourceCountIs('AWS::EC2::SecurityGroupIngress', 1);
-    // ...and no open-to-the-world inline ingress on the group.
-    const sg = Object.values(t.findResources('AWS::EC2::SecurityGroup'))[0];
-    expect(sg.Properties.SecurityGroupIngress).toBeUndefined();
   });
 });

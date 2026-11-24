@@ -16,6 +16,8 @@ export interface FakeState {
   tags?: Record<string, string>;
   calls?: Array<{ service: string; op: string; rest: string[]; opts: Record<string, string | boolean> }>;
   noStack?: boolean;
+  ips?: string[][];
+  logEvents?: string[];
   updaterNewVersion?: string;
   updaterExitCode?: number;
   lastValidate?: string;
@@ -28,6 +30,7 @@ export const OUTPUTS = {
   BackupBucketName: 'mc-backups',
   ClusterName: 'mc-cluster',
   ServiceName: 'mc-service',
+  AllowedIpsListId: 'pl-1',
   LogGroupName: '/minecraft/friends',
   ScheduleFunctionName: 'mc-reconciler',
   UpdaterTaskDefinitionArn: 'arn:aws:ecs:us-east-1:111111111111:task-definition/updater:1',
@@ -105,6 +108,6 @@ export function hasPwsh(): boolean {
 }
 
 /** A WORLD.json as the Java sidecar writes it (pretty-printed, flat). */
-export function worldJson(createdVersion: string, lastVersion: string, lastPlayedAt = '2026-11-20T23:00:00Z'): string {
-  return JSON.stringify({ createdVersion, lastVersion, lastPlayedAt, holdVersion: false }, null, 2);
+export function worldJson(createdVersion: string, lastVersion: string, lastPlayedAt: string | null = '2026-11-20T23:00:00Z', gameMode = 'survival', seed: string | null = null): string {
+  return JSON.stringify({ createdVersion, lastVersion, lastPlayedAt, holdVersion: false, gameMode, seed }, null, 2);
 }

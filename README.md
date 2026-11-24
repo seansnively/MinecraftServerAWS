@@ -4,7 +4,7 @@ A vanilla **Minecraft Java Edition** server on AWS that runs only when you want 
 
 - **Fixed address:** one Elastic IP, so players save the server once and it never changes.
 - **Runs on a schedule:** a plain-English `schedule.yaml` in US Eastern time, plus manual `mc start` / `mc stop` or console buttons.
-- **Only invited players:** online-mode Microsoft accounts plus an enforced whitelist, editable while the server runs.
+- **Only invited players:** online-mode Microsoft accounts plus an enforced whitelist, editable while the server runs. Optional IP filtering (`mc ips`), off by default.
 - **Stays up to date:** about 20 minutes before each scheduled session it checks for a new Minecraft release. It takes a backup first, then upgrades.
 - **Never loses the world:**
   - a backup to S3 every 15 minutes (the newest 4 are kept)
@@ -21,6 +21,7 @@ Built with **TypeScript CDK** (CloudFormation) and **Java 25**, on ECS with a Gr
 |---|---|
 | Deploy it the first time | [docs/FIRST_DEPLOY.md](docs/FIRST_DEPLOY.md) |
 | Run the server day to day (no technical background needed) | [docs/OPERATOR_GUIDE.md](docs/OPERATOR_GUIDE.md) |
+| Get a quick answer (FAQ, non-technical) | [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md) |
 | Change or extend the code | [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) |
 | Have Claude run it for you | [claude/capabilities/README.md](claude/capabilities/README.md) |
 | See why it's built this way | [claude/notes/research.md](claude/notes/research.md), [claude/notes/decisions.md](claude/notes/decisions.md), [claude/notes/design.md](claude/notes/design.md) |

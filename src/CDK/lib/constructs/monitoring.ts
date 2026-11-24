@@ -252,6 +252,21 @@ export class Monitoring extends Construct {
     );
     this.healthDashboard.addWidgets(
       new cw.LogQueryWidget({
+        title: 'Who tried to connect (same data: mc connections)', width: 24, height: 6, logGroupNames: [logGroupName],
+        view: cw.LogQueryVisualizationType.TABLE,
+        queryLines: [
+          'fields @timestamp',
+          'filter @logStream like /^minecraft/',
+          'parse @message /Server thread\\/INFO\\]: (?<player>[A-Za-z0-9_]{1,16}) ?[\\[(]\\/(?<ip>[0-9.]+):[0-9]+[\\])] (?<result>(lost connection|logged in).*)/',
+          'filter ispresent(ip)',
+          'display @timestamp, player, ip, result',
+          'sort @timestamp desc',
+          'limit 50',
+        ],
+      }),
+    );
+    this.healthDashboard.addWidgets(
+      new cw.LogQueryWidget({
         title: 'Recent errors and warnings', width: 24, height: 6, logGroupNames: [logGroupName],
         view: cw.LogQueryVisualizationType.TABLE,
         queryLines: [

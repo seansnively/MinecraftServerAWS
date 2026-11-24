@@ -180,7 +180,6 @@ new MinecraftServer(this, 'Server', {
     intervalMinutes: 15, keepAuto: 4,          // requirement 7
     keepShutdownDays: 60, keepPreUpdateDays: 60, // decision 8
   },
-  ipAllowList?: { enabled: false },      // decision 9: built, off at launch
   alerts: { email: 'TBD', monthlyBudgetUsd: 15 },
   dashboards: true,                      // decision 12
 });

@@ -187,8 +187,8 @@ describe.each(shells)('operator script (%s)', (shell) => {
     test('list shows created/last version and marks the active world; trash is hidden', () => {
       const r = run(['world', 'list'], twoWorlds);
       expect(r.code).toBe(0);
-      expect(r.stdout).toMatch(/creative-26\.1\s+26\.1\s+26\.2/);
-      expect(r.stdout).toMatch(/main-26\.3\s+26\.3\s+26\.3\s+.*<- active/);
+      expect(r.stdout).toMatch(/creative-26\.1\s+survival\s+26\.1\s+26\.2/);
+      expect(r.stdout).toMatch(/main-26\.3\s+survival\s+26\.3\s+26\.3\s+.*<- active/);
       expect(r.stdout).not.toContain('_trash');
     });
 
@@ -224,10 +224,62 @@ describe.each(shells)('operator script (%s)', (shell) => {
       expect(r.state.params![P('hold-version')]).toBe('true');
     });
 
+    test('load --upgrade still starts on the world\'s own version, so the updater backs it up first', () => {
+      expect(run(['world', 'load', 'creative-26.1', '--upgrade'], twoWorlds).state.params![P('version')]).toBe('26.2');
+    });
+
     test('load --upgrade lets the world follow updates', () => {
       const r = run(['world', 'load', 'creative-26.1', '--upgrade'], twoWorlds);
       expect(r.state.params![P('hold-version')]).toBe('false');
       expect(r.stdout).toContain('one-way');
+    });
+
+    test('new records mode and seed (negative and text seeds too)', () => {
+      const v = (args: string[]) => run(['world', 'new', 'build', '--version', '26.3', ...args]).state.params![P('new-world')];
+      expect(v([])).toBe('build-26.3|survival|');
+      expect(v(['--creative', '--seed', '-4242'])).toBe('build-26.3|creative|-4242');
+      expect(v(['--survival', '--seed', 'my cool seed'])).toBe('build-26.3|survival|my cool seed');
+    });
+
+    test('new rejects bad options and unsafe seeds without changing anything', () => {
+      for (const args of [['--hardcore'], ['--seed'], ['--seed', 'a|b'], ['--seed', 'a\nb'], ['--seed', 'x'.repeat(65)]]) {
+        const r = run(['world', 'new', 'build', ...args]);
+        expect(r.code).not.toBe(0);
+        expect(r.state.params![P('active-world')]).toBe('main-26.3');
+      }
+    });
+
+    test('list shows mode and seed, and "never" for an unplayed world', () => {
+      const r = run(['world', 'list'], { s3: { [W('main-26.3', 'WORLD.json')]: worldJson('26.3', '26.3', null, 'creative', '-4242') } });
+      expect(r.stdout).toMatch(/main-26\.3\s+creative\s+26\.3\s+26\.3\s+-4242\s+never {2}<- active/);
+    });
+
+    const withOldSave = { s3: { ...twoWorlds.s3,
+      'worlds/friends/creative-26.1/pre-update/2026-09-01T10-00-00Z_26.1.tar.gz': 'old' } };
+
+    test('select: pick a world, Enter continues where it left off', () => {
+      const r = run(['world', 'select'], withOldSave, { input: '1\n\n' });
+      expect(r.code).toBe(0);
+      expect(r.state.params![P('active-world')]).toBe('creative-26.1');
+      expect(r.state.params![P('restore-key')]).toBe('latest');
+      expect(r.state.params![P('version')]).toBe('26.2');
+      expect(r.stdout).toMatch(/1\) 2026-10-01 23:00:00 {2}shutdown .*26\.2[\s\S]*2\) 2026-09-01 10:00:00 {2}pre-update .*26\.1/);
+    });
+
+    test('select: an older save opens on the Minecraft version it was saved with', () => {
+      const r = run(['world', 'select'], withOldSave, { input: '1\n2\n' });
+      expect(r.state.params![P('restore-key')]).toBe('worlds/friends/creative-26.1/pre-update/2026-09-01T10-00-00Z_26.1.tar.gz');
+      expect(r.state.params![P('version')]).toBe('26.1');
+      expect(r.state.params![P('hold-version')]).toBe('true');
+    });
+
+    test('select: cancelling, a bad number, or a running server changes nothing', () => {
+      for (const input of ['\n', '9\n', 'abc\n', '1\n9\n']) {
+        const r = run(['world', 'select'], withOldSave, { input });
+        expect(r.code).not.toBe(0);
+        expect(r.state.calls!.some((c) => c.op === 'put-parameter')).toBe(false);
+      }
+      expect(run(['world', 'select'], { ...withOldSave, service: { desired: 1, running: 1, pending: 0 } }).stderr).toContain('Stop it first');
     });
 
     test('load refuses unknown worlds', () => {
@@ -268,7 +320,70 @@ describe.each(shells)('operator script (%s)', (shell) => {
     });
   });
 
+  describe('connections and IP filtering', () => {
+    const at = (m: string) => `1795750751000\t[03:39:11] [Server thread/INFO]: ${m}`;
+    const logEvents = [
+      // First two lines are copied from the real 26.3 server.
+      at('StrangerGuy (/172.17.0.1:52182) lost connection: You are not white-listed on this server!'),
+      at('Faker (/5.6.7.8:51076) lost connection: Disconnected'),
+      at('Alice[/9.8.7.6:4000] logged in with entity id 12 at (0.5, 64.0, 0.5)'),
+      at('Alice lost connection: Disconnected'),
+      at('<Bob> Evil (/1.1.1.1:1) lost connection: You are not white-listed'),
+      at('[Bob] Evil[/1.1.1.1:1] logged in with entity id'),
+    ];
+
+    test('connections shows who, from where, and the outcome; chat cannot fake entries', () => {
+      const r = run(['connections'], { logEvents });
+      expect(r.code).toBe(0);
+      expect(r.stdout).toMatch(/StrangerGuy +172\.17\.0\.1 +REFUSED: not on the player list/);
+      expect(r.stdout).toMatch(/Faker +5\.6\.7\.8 +FAILED: .*not verified/);
+      expect(r.stdout).toMatch(/Alice +9\.8\.7\.6 +JOINED/);
+      expect(r.stdout).not.toContain('1.1.1.1');
+      expect(run(['connections'], {}).stdout).toContain('(none)');
+      expect(run(['connections', 'soon']).code).not.toBe(0);
+    });
+
+    test('connections says when blocked addresses are invisible', () => {
+      expect(run(['connections'], { ips: [['9.8.7.6/32', 'Alice']] }).stdout).toContain('IP filtering is on');
+      expect(run(['connections'], {}).stdout).not.toContain('IP filtering is on');
+    });
+
+    test('ips reports off by default and on when restricted', () => {
+      expect(run(['ips']).stdout).toContain('IP filtering is OFF');
+      expect(run(['ips'], { ips: [['9.8.7.6/32', 'Alice']] }).stdout).toMatch(/is ON[\s\S]*9\.8\.7\.6\/32 +Alice/);
+    });
+
+    test('add by address, or by player using the address they really joined from', () => {
+      expect(run(['ips', 'add', '1.2.3.4', 'Bob']).state.ips).toContainEqual(['1.2.3.4/32', 'Bob']);
+      expect(run(['ips', 'add', 'alice'], { logEvents }).state.ips).toContainEqual(['9.8.7.6/32', 'alice']);
+      for (const name of ['StrangerGuy', 'Faker']) expect(run(['ips', 'add', name], { logEvents }).stderr).toContain("hasn't joined");
+      for (const bad of ['1.2.3.999', '0.0.0.0/0', '1.2.3']) expect(run(['ips', 'add', bad]).code).not.toBe(0);
+    });
+
+    test('on needs at least one address; on/off round trip keeps the list', () => {
+      expect(run(['ips', 'on']).stderr).toContain('nobody could connect');
+      const on = run(['ips', 'on'], { ips: [['0.0.0.0/0', 'everyone'], ['1.2.3.4/32', 'Bob']] });
+      expect(on.state.ips).toEqual([['1.2.3.4/32', 'Bob']]);
+      expect(run(['ips', 'off'], { ips: on.state.ips }).state.ips).toEqual([['1.2.3.4/32', 'Bob'], ['0.0.0.0/0', 'everyone']]);
+    });
+
+    test('remove works by player, and never removes the last address while filtering is on', () => {
+      const ips = [['1.2.3.4/32', 'Bob'], ['5.5.5.5/32', 'Bob'], ['9.8.7.6/32', 'Alice']];
+      expect(run(['ips', 'remove', 'bob'], { ips }).state.ips).toEqual([['9.8.7.6/32', 'Alice']]);
+      expect(run(['ips', 'remove', 'Alice'], { ips: [['9.8.7.6/32', 'Alice']] }).stderr).toContain('last allowed address');
+      expect(run(['ips', 'remove', 'everyone']).code).not.toBe(0);
+    });
+  });
+
   describe('backups, restore, version', () => {
+    test('restoring a save from an older version runs that version; latest goes back', () => {
+      const s3 = { [W('main-26.3', 'WORLD.json')]: worldJson('26.3', '26.4') };
+      const old = run(['restore', 'worlds/friends/main-26.3/pre-update/2026-11-20T23-00-00Z_26.2.tar.gz'], { s3 });
+      expect(old.state.params![P('version')]).toBe('26.2');
+      expect(old.state.params![P('hold-version')]).toBe('true');
+      expect(run(['restore', 'latest'], { s3, params: old.state.params }).state.params![P('version')]).toBe('26.4');
+    });
+
     test('restore accepts only keys of the active world, and only while stopped', () => {
       const key = 'worlds/friends/main-26.3/auto/2026-11-20T23-00-00Z_26.3.tar.gz';
       expect(run(['restore', key]).state.params![P('restore-key')]).toBe(key);

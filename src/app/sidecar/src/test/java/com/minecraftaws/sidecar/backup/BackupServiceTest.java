@@ -185,6 +185,15 @@ class BackupServiceTest {
     }
 
     @Test
+    void recordsTheRealSeedOnce() throws IOException {
+        rcon.extra = c -> c.equals("seed") ? "Seed: [-987]" : "";
+        rcon.playersOnline = 1;
+        minutes(30);
+        assertThat(store.metadata(MAIN).orElseThrow().seed()).isEqualTo("-987");
+        assertThat(rcon.commands.stream().filter("seed"::equals)).hasSize(1);
+    }
+
+    @Test
     void emitsMetricsEveryMinute() {
         rcon.playersOnline = 2;
         minutes(1);

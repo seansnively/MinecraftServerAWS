@@ -117,6 +117,56 @@ function Test-WorldExists([string] $w) {
 function Get-UtcStamp { (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd'T'HH-mm-ss'Z'") }
 function Prop($obj, [string] $name) { if ($obj -and $obj.PSObject.Properties[$name]) { $obj.$name } else { $null } }
 
+function Get-WorldIds {
+  $t = Invoke-Aws @('s3api', 'list-objects-v2', '--bucket', (Out-Value BackupBucketName), '--prefix', "worlds/$($Script:Server)/",
+    '--delimiter', '/', '--query', 'CommonPrefixes[].Prefix')
+  @($t -split '\s+' | Where-Object { $_ -and $_ -ne 'None' } | ForEach-Object { ($_.TrimEnd('/') -split '/')[-1] } | Where-Object { -not $_.StartsWith('_') })
+}
+function Format-World([string] $id) {
+  $m = Get-WorldFile $id 'WORLD.json'
+  $v = @('gameMode', 'createdVersion', 'lastVersion', 'seed', 'lastPlayedAt' | ForEach-Object { $x = Prop $m $_; if ($x) { "$x" } else { '-' } })
+  if ($v[4] -eq '-') { $v[4] = 'never' }
+  '{0,-28} {1,-9} {2,-8} {3,-8} {4,-21} {5}' -f $id, $v[0], $v[1], $v[2], $v[3], $v[4]
+}
+function Get-Saves([string] $id) { # newest first, by the timestamp in the file name
+  $t = Invoke-Aws -AllowFailure @('s3', 'ls', "s3://$(Out-Value BackupBucketName)/$(WorldPrefix $id)", '--recursive')
+  @("$t" -split "`n" | Where-Object { $_ -match '\.tar\.gz$' } | ForEach-Object {
+    $p = $_.Trim() -split '\s+'; $k = $p[3] -split '/'; $f = $k[-1]
+    [pscustomobject]@{ Key = $p[3]; File = $f; Text = ('{0} {1}  {2,-10}  Minecraft {3,-8} {4,6:N1} MB' -f $f.Substring(0, 10), $f.Substring(11, 8).Replace('-', ':'), $k[-2], (Get-SaveVersion $f), ([double]$p[2] / 1MB)) }
+  } | Sort-Object File -Descending)
+}
+function Get-SaveVersion([string] $key) { ($key -replace '\.tar\.gz$', '') -replace '^.*_', '' }
+function Read-Choice([string] $prompt, [int] $max) {
+  $answer = Read-Host $prompt
+  if (-not $answer) { return 0 }
+  if ($answer -notmatch '^[1-9][0-9]{0,3}$' -or [int]$answer -gt $max) { Fail "'$answer' is not one of the numbers" }
+  return [int]$answer
+}
+function Set-ActiveWorld([string] $id, [bool] $upgrade) {
+  if (-not (Test-WorldExists $id)) { Fail "no world named $id (see: mc world list)" }
+  $last = Prop (Get-WorldFile $id 'WORLD.json') 'lastVersion'
+  if (-not $last) { $last = ($id -split '-')[-1] }
+  # Always start from the world's own version; the update check upgrades it after taking a backup.
+  Set-Param active-world $id; Set-Param restore-key 'latest'; Set-Param version $last
+  if ($upgrade) {
+    Set-Param hold-version 'false'
+    Say "Loaded $id. It will be upgraded to the newest Minecraft version at the next update check (or now: mc start --update)."
+    Say 'Upgrading is one-way: a backup of the old version is kept in its pre-update backups.'
+  } else {
+    Set-Param hold-version 'true'
+    Say "Loaded $id on Minecraft $last. Automatic updates are paused while it is active (mc version hold off to resume)."
+  }
+}
+function Set-Save([string] $key) { # opens on the Minecraft version it was saved with
+  $v = Get-SaveVersion $key
+  if ($v -ne (Get-Param version)) {
+    Set-Param version $v; Set-Param hold-version 'true'
+    Say "This save is from Minecraft $v, so the server will run $v. Automatic updates are paused (mc version hold off to resume)."
+  }
+  Set-Param restore-key $key
+  Say "OK. The next start (mc start) will restore: $key"
+}
+
 function Wait-Until([scriptblock] $done, [int] $timeoutSeconds) {
   $waited = 0
   while ($waited -lt $timeoutSeconds) {
@@ -151,8 +201,16 @@ mc: control your Minecraft server
   mc players op <name>           give a player admin commands
   mc players deop <name>         take admin commands away
 
+  mc connections [hours]         who tried to connect: username, IP, let in or not (default: last 24 hours)
+  mc ips                         is IP filtering on, and which addresses are allowed
+  mc ips add <address|player>    allow an address (a player name = the address they last joined from)
+  mc ips remove <address|player> stop allowing it
+  mc ips on | off                only let allowed addresses connect / let any address connect
+
   mc world list                  all worlds on this server
-  mc world new <name>            start a fresh world on the newest Minecraft version
+  mc world select                pick a world, then one of its saves, from numbered lists
+  mc world new <name> [--survival|--creative] [--seed <seed>] [--version <v>]
+                                 start a fresh world (default: survival, random seed, newest Minecraft)
   mc world load <world> [--upgrade]  switch to another world (stays on its own version unless --upgrade)
   mc world save [label]          take a backup now that is kept forever
   mc world delete <world>        delete a world (kept in the trash for 30 days)
@@ -329,49 +387,64 @@ function Cmd-World([string[]] $a) {
     'list' {
       $active = Get-Param active-world
       Say "Worlds on $($Script:Server):"
-      Say ('  {0,-28} {1,-10} {2,-10} {3}' -f 'WORLD', 'CREATED', 'LAST', 'LAST PLAYED')
-      $prefixes = Invoke-Aws @('s3api', 'list-objects-v2', '--bucket', $bucket, '--prefix', "worlds/$($Script:Server)/", '--delimiter', '/',
-        '--query', 'CommonPrefixes[].Prefix')
+      Say ('  {0,-28} {1,-9} {2,-8} {3,-8} {4,-21} {5}' -f 'WORLD', 'MODE', 'CREATED', 'LAST', 'SEED', 'LAST PLAYED')
       $shown = $false
-      foreach ($pfx in @($prefixes -split "\s+" | Where-Object { $_ -and $_ -ne 'None' })) {
-        $id = ($pfx.TrimEnd('/') -split '/')[-1]
-        if ($id.StartsWith('_')) { continue }
-        $m = Get-WorldFile $id 'WORLD.json'
-        $created = Prop $m 'createdVersion'; $last = Prop $m 'lastVersion'; $played = Prop $m 'lastPlayedAt'
-        $mark = if ($id -eq $active) { '  <- active' } else { '' }
-        Say (('  {0,-28} {1,-10} {2,-10} {3}' -f $id, $(if ($created) { $created } else { '-' }), $(if ($last) { $last } else { '-' }), $(if ($played) { $played } else { 'never' })) + $mark)
-        $shown = $true
+      foreach ($id in @(Get-WorldIds)) {
+        $mark = ''
+        if ($id -eq $active) { $mark = '  <- active'; $shown = $true }
+        Say ('  ' + (Format-World $id) + $mark)
       }
-      if (-not $shown) { Say ('  {0,-28} {1,-10} {2,-10} {3}' -f $active, '-', '-', 'never  <- active (created on first start)') }
+      if (-not $shown) { Say ('  ' + (Format-World $active) + '  <- active (created on first start)') }
     }
     'new' {
       $name = if ($rest.Count -gt 0) { $rest[0] } else { '' }
-      $version = if ($rest.Count -gt 2 -and $rest[1] -eq '--version') { $rest[2] } else { '' }
+      $version = ''; $mode = 'survival'; $seed = ''
+      for ($i = 1; $i -lt $rest.Count; $i++) {
+        switch ($rest[$i]) {
+          '--survival' { $mode = 'survival' }
+          '--creative' { $mode = 'creative' }
+          '--seed' { $i++; if ($i -ge $rest.Count) { Fail '--seed needs a value' }; $seed = $rest[$i] }
+          '--version' { $i++; if ($i -ge $rest.Count) { Fail '--version needs a value' }; $version = $rest[$i] }
+          default { Fail "unknown option $($rest[$i]). usage: mc world new <name> [--survival|--creative] [--seed <seed>] [--version <v>]" }
+        }
+      }
       if (-not (Test-WorldName $name)) { Fail 'world name must be lowercase letters, digits or hyphens (max 24), e.g. survival' }
+      if ($seed -and $seed -cnotmatch '\A[A-Za-z0-9 _.+-]{1,64}\z') { Fail 'seed can only use letters, digits, spaces and _ . + - (max 64)' }
       Assert-Stopped
       if (-not $version) { $version = Get-LatestRelease }
       if (-not $version) { Fail "couldn't look up the newest Minecraft version; pass one with --version 26.3" }
       $id = "$name-$version"
       if (Test-WorldExists $id) { Fail "world $id already exists. Load it with:  mc world load $id" }
+      Set-Param new-world "$id|$mode|$seed"
       Set-Param active-world $id; Set-Param version $version; Set-Param hold-version 'false'; Set-Param restore-key 'latest'
-      Say "Created $id. It will be generated the next time the server starts (mc start)."
+      $shownSeed = if ($seed) { $seed } else { 'random' }
+      Say "Created $id ($mode, seed: $shownSeed). It will be generated the next time the server starts (mc start)."
     }
     'load' {
       $id = if ($rest.Count -gt 0) { $rest[0] } else { '' }
       if ($id -cnotmatch '^[a-z][a-z0-9-]*-[0-9]+\.[0-9]+') { Fail 'usage: mc world load <world>   (see: mc world list)' }
       Assert-Stopped
-      if (-not (Test-WorldExists $id)) { Fail "no world named $id (see: mc world list)" }
-      $last = Prop (Get-WorldFile $id 'WORLD.json') 'lastVersion'
-      if (-not $last) { $last = ($id -split '-')[-1] }
-      Set-Param active-world $id; Set-Param restore-key 'latest'
-      if ($rest -contains '--upgrade') {
-        Set-Param hold-version 'false'
-        Say "Loaded $id. It will be upgraded to the newest Minecraft version when the next update check runs."
-        Say 'Upgrading is one-way: a backup of the old version is kept in its pre-update backups.'
-      } else {
-        Set-Param version $last; Set-Param hold-version 'true'
-        Say "Loaded $id on Minecraft $last. Automatic updates are paused while it is active (mc version hold off to resume)."
+      Set-ActiveWorld $id ($rest -contains '--upgrade')
+    }
+    'select' {
+      Assert-Stopped
+      $ids = @(Get-WorldIds)
+      if ($ids.Count -eq 0) { Fail 'there are no saved worlds yet. Start the server once, or: mc world new <name>' }
+      Say 'Worlds:'
+      for ($i = 0; $i -lt $ids.Count; $i++) { Say "  $($i + 1)) $(Format-World $ids[$i])" }
+      $n = Read-Choice 'Which world? (number, Enter to cancel)' $ids.Count
+      if ($n -eq 0) { Fail 'cancelled' }
+      $id = $ids[$n - 1]
+      $saves = @(Get-Saves $id | Select-Object -First 20)
+      $save = ''
+      if ($saves.Count -gt 0) {
+        Say "Saves of $id (newest first, times are UTC):"
+        for ($i = 0; $i -lt $saves.Count; $i++) { Say "  $($i + 1)) $($saves[$i].Text)" }
+        $n = Read-Choice 'Which save? (number, Enter for where you left off)' $saves.Count
+        if ($n -gt 0) { $save = $saves[$n - 1].Key }
       }
+      Set-ActiveWorld $id $false
+      if ($save) { Set-Save $save }
     }
     'save' {
       $label = (($rest -join '-') -replace '[^A-Za-z0-9_-]', '')
@@ -409,7 +482,7 @@ function Cmd-World([string[]] $a) {
       Invoke-Aws @('s3', 'rm', "s3://$bucket/$(WorldPrefix $id)", '--recursive', '--only-show-errors') | Out-Null
       Say "Deleted $id."
     }
-    default { Fail 'usage: mc world list|new|load|save|delete' }
+    default { Fail 'usage: mc world list|select|new|load|save|delete' }
   }
 }
 
@@ -437,8 +510,106 @@ function Cmd-Restore([string[]] $a) {
     $world = ($key -split '/')[2]
     if ($world -ne (Get-Param active-world)) { Fail "that backup belongs to $world. Load it first:  mc world load $world" }
   }
-  Set-Param restore-key $key
-  Say "OK. The next start (mc start) will restore: $key"
+  if ($key -eq 'latest') {
+    $last = Prop (Get-WorldFile (Get-Param active-world) 'WORLD.json') 'lastVersion'
+    Set-Param restore-key 'latest'
+    if ($last) { Set-Param version $last }
+    Say 'OK. The next start (mc start) continues where you left off.'
+  } else { Set-Save $key }
+}
+
+# One object per attempt, oldest first. Anchored to the server's own log lines so chat can't fake an entry.
+function Get-Connections([int] $hours) {
+  $since = [DateTimeOffset]::UtcNow.AddHours(-$hours).ToUnixTimeMilliseconds()
+  $text = Invoke-Aws @('logs', 'filter-log-events', '--log-group-name', (Out-Value LogGroupName), '--log-stream-name-prefix', 'minecraft',
+    '--start-time', "$since", '--filter-pattern', '?lost ?logged', '--query', 'events[].[timestamp,message]')
+  foreach ($line in @($text -split "`n")) {
+    if ($line -cnotmatch '^(\d+)\t.*\[Server thread/INFO\]: ([A-Za-z0-9_]{1,16}) ?[\[(]/([0-9.]+):\d+[\])] (.*)$') { continue }
+    $ts = [long]$Matches[1]; $player = $Matches[2]; $ip = $Matches[3]; $what = $Matches[4]
+    if ($what -clike 'logged in with entity id*') { $result = 'JOINED' }
+    elseif ($what -cnotlike 'lost connection: *') { continue }
+    elseif ($what -clike '*not white-listed*') { $result = 'REFUSED: not on the player list' }
+    else { $result = 'FAILED: did not finish signing in (name not verified)' }
+    [pscustomobject]@{ When = [DateTimeOffset]::FromUnixTimeMilliseconds($ts).LocalDateTime; Player = $player; Ip = $ip; Result = $result }
+  }
+}
+
+function Get-IpEntries {
+  $text = Invoke-Aws @('ec2', 'get-managed-prefix-list-entries', '--prefix-list-id', (Out-Value AllowedIpsListId), '--query', 'Entries[].[Cidr,Description]')
+  foreach ($l in @($text -split "`n")) {
+    $p = $l -split "`t", 2
+    if ($p[0] -and $p[0] -ne 'None') { [pscustomobject]@{ Cidr = $p[0]; Name = $(if ($p.Count -gt 1) { $p[1] } else { '' }) } }
+  }
+}
+function Edit-IpEntries([string[]] $change) {
+  $v = Invoke-Aws @('ec2', 'describe-managed-prefix-lists', '--prefix-list-ids', (Out-Value AllowedIpsListId), '--query', 'PrefixLists[0].Version')
+  Invoke-Aws (@('ec2', 'modify-managed-prefix-list', '--prefix-list-id', (Out-Value AllowedIpsListId), '--current-version', $v) + $change) | Out-Null
+}
+
+function Cmd-Connections([string[]] $a) {
+  Load-Server
+  $hours = if ($a.Count -gt 0) { $a[0] } else { '24' }
+  if ($hours -notmatch '^[1-9][0-9]{0,2}$') { Fail 'usage: mc connections [hours]   (1-720)' }
+  Say "Connection attempts in the last $hours hours:"
+  $rows = @(Get-Connections ([int]$hours))
+  if ($rows.Count -eq 0) { Say '  (none)' }
+  foreach ($r in $rows) { Say ('  {0:yyyy-MM-dd HH:mm:ss}  {1,-16}  {2,-15}  {3}' -f $r.When, $r.Player, $r.Ip, $r.Result) }
+  if (@(Get-IpEntries | Where-Object { $_.Cidr -eq '0.0.0.0/0' }).Count -eq 0) {
+    Say "Note: IP filtering is on. Addresses that aren't allowed are blocked before they reach the server, so they can't appear here."
+  }
+}
+
+function Cmd-Ips([string[]] $a) {
+  Load-Server
+  $sub = if ($a.Count -gt 0) { $a[0] } else { 'list' }
+  $who = if ($a.Count -gt 1) { $a[1] } else { '' }
+  $entries = @(Get-IpEntries)
+  $open = @($entries | Where-Object { $_.Cidr -eq '0.0.0.0/0' }).Count -gt 0
+  $others = @($entries | Where-Object { $_.Cidr -ne '0.0.0.0/0' })
+  switch ($sub) {
+    'list' {
+      if ($open) { Say 'IP filtering is OFF: any address can reach the server (the player list still applies).' }
+      else { Say 'IP filtering is ON: only these addresses can reach the server.' }
+      Say 'Allowed addresses:'
+      if ($others.Count -eq 0) { Say '  (none)' }
+      foreach ($e in $others) { Say ('  {0,-18} {1}' -f $e.Cidr, $e.Name) }
+    }
+    'add' {
+      $name = if ($a.Count -gt 2) { $a[2] } else { 'added by hand' }
+      $octet = '(25[0-5]|2[0-4]\d|1?\d?\d)'
+      if ($who -match "^$octet\.$octet\.$octet\.$octet`$") { $ip = $who }
+      elseif (Test-Player $who) {
+        $seen = @(Get-Connections 720 | Where-Object { $_.Player -ieq $who -and $_.Result -eq 'JOINED' })
+        if ($seen.Count -eq 0) { Fail "$who hasn't joined in the last 30 days, so their address isn't known. Use the address: mc ips add 1.2.3.4 $who" }
+        $ip = $seen[-1].Ip; $name = $who
+      } else { Fail 'usage: mc ips add <address like 1.2.3.4> [name]   or   mc ips add <player>' }
+      $name = $name -replace '[^A-Za-z0-9 _-]', ''
+      if ($name.Length -gt 40) { $name = $name.Substring(0, 40) }
+      if (@($others | Where-Object { $_.Cidr -eq "$ip/32" }).Count -gt 0) { Say "$ip is already allowed."; return }
+      Edit-IpEntries @('--add-entries', "Cidr=$ip/32,Description=$name")
+      Say "Allowed $ip ($name)."
+      if ($open) { Say 'IP filtering is still off. Turn it on with:  mc ips on' }
+    }
+    'remove' {
+      $doomed = @($others | Where-Object { $who -and ($_.Cidr -eq $who -or $_.Cidr -eq "$who/32" -or $_.Name -ieq $who) })
+      if ($doomed.Count -eq 0) { Fail "$who is not in the allowed addresses (see: mc ips)" }
+      if (-not $open -and $doomed.Count -ge $others.Count) { Fail 'that is the last allowed address, so nobody could connect. Turn filtering off first:  mc ips off' }
+      Edit-IpEntries (@('--remove-entries') + @($doomed | ForEach-Object { "Cidr=$($_.Cidr)" }))
+      Say "No longer allowed: $(@($doomed | ForEach-Object { $_.Cidr }) -join ' ')"
+    }
+    'on' {
+      if (-not $open) { Say 'IP filtering is already on.'; return }
+      if ($others.Count -eq 0) { Fail 'no addresses are allowed yet, so nobody could connect. Add some first:  mc ips add <address|player>' }
+      Edit-IpEntries @('--remove-entries', 'Cidr=0.0.0.0/0')
+      Say "IP filtering is ON. Only the addresses in 'mc ips' can connect. If someone's home address changes, add the new one."
+    }
+    'off' {
+      if ($open) { Say 'IP filtering is already off.'; return }
+      Edit-IpEntries @('--add-entries', 'Cidr=0.0.0.0/0,Description=everyone')
+      Say 'IP filtering is OFF. Any address can reach the server; the player list still decides who gets in.'
+    }
+    default { Fail 'usage: mc ips [list|add|remove|on|off]' }
+  }
 }
 
 function Cmd-Version([string[]] $a) {
@@ -503,6 +674,8 @@ try {
     'schedule' { Cmd-Schedule $cmdArgs }
     { $_ -in 'players', 'player' } { Cmd-Players $cmdArgs }
     { $_ -in 'world', 'worlds' } { Cmd-World $cmdArgs }
+    'connections' { Cmd-Connections $cmdArgs }
+    { $_ -in 'ips', 'ip' } { Cmd-Ips $cmdArgs }
     'backups' { Cmd-Backups $cmdArgs }
     'restore' { Cmd-Restore $cmdArgs }
     'version' { Cmd-Version $cmdArgs }
