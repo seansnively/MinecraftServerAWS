@@ -29,6 +29,7 @@ Source of analysis: `research.md`. Decision numbers match its "Key decisions to 
 | 23 | Monitoring scope | Billing metrics (SEARCH per service) + AWS Budget instead of a Cost Explorer widget Lambda; account-wide budget ($15) until the cost-allocation tag is activated | ✅ Claude's call | 2026-11-21 |
 | 24 | World options and saves | `mc world new --creative/--seed`, `mc world select`; mode and seed live in WORLD.json and restore writes them to server.properties. An explicitly chosen older save runs on its own version, so upgrades can be undone. | ✅ Requested by user | 2026-11-23 |
 | 25 | Minecraft EULA | Accepted by the owner; the server sets `EULA=TRUE` | ✅ Confirmed by user | 2026-11-23 |
+| 26 | Schedule | None for now (`weekly: {}`); manual start/stop. Auto-updates therefore only run via `mc start --update`. | ✅ Confirmed by user | 2026-11-23 |
 
 ## Notes
 - **Cost dashboard data sources.**

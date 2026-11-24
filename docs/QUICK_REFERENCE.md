@@ -18,7 +18,7 @@ Find your question, click it to open the answer. Type the commands exactly as sh
 
 - <details><summary>Do I have to turn it on for scheduled sessions?</summary>
 
-  No. It starts and stops on its own for those.
+  No, but there is no schedule unless you add one (`mc schedule edit`).
   </details>
 - <details><summary>Will it turn itself off?</summary>
 
@@ -189,7 +189,7 @@ Yes: every 15 minutes while people play, and each time the server stops. See the
 
 <details><summary>What happens when Minecraft updates?</summary>
 
-The server backs up the world and updates itself before the next scheduled session. You get an email.
+With a schedule, the server backs up the world and updates itself before the next session. Without one, run `mc start --update` while it is stopped.
 
 - <details><summary>How do I stop it from updating?</summary>
 

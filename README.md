@@ -19,6 +19,7 @@ Built with **TypeScript CDK** (CloudFormation) and **Java 25**, on ECS with a Gr
 
 | If you want to… | Read |
 |---|---|
+| **Start here: step by step** | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) |
 | Deploy it the first time | [docs/FIRST_DEPLOY.md](docs/FIRST_DEPLOY.md) |
 | Run the server day to day (no technical background needed) | [docs/OPERATOR_GUIDE.md](docs/OPERATOR_GUIDE.md) |
 | Get a quick answer (FAQ, non-technical) | [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md) |

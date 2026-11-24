@@ -4,7 +4,7 @@ This guide is for whoever runs the server day to day. You don't need to know AWS
 
 > **Tip:** if you use Claude Code, it can do all of this for you. Just ask, e.g. "start the Minecraft server" or "add Steve to the whitelist". See [the Claude capabilities](../claude/capabilities/README.md).
 
-Just need a quick answer? See the [quick reference FAQ](QUICK_REFERENCE.md).
+New here? Follow [getting started](GETTING_STARTED.md). Just need a quick answer? See the [quick reference FAQ](QUICK_REFERENCE.md).
 
 ## Contents
 - [One-time setup](#one-time-setup)
@@ -96,7 +96,7 @@ The update check runs about 20 minutes before each session, and the server start
 
 - Use their **Minecraft Java Edition username**, not an Xbox gamertag.
 - If the server is running, changes apply within about a minute.
-- Removed players are kicked.
+- Removed players should be kicked (not yet confirmed on a live server).
 
 ### Who tried to connect, and IP filtering
 

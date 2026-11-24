@@ -348,3 +348,4 @@ Layout:
   - Real 26.3 log lines: refused = `NAME (/IP:PORT) lost connection: You are not white-listed on this server!`; not signed in = `... lost connection: Disconnected`. The success line (`NAME[/IP:PORT] logged in with entity id`) was NOT exercised against the real server; check at first deploy.
   - Fixed: `world load --upgrade` skipped the pre-update backup; pre-update saves could not be restored; `mc restore` of an older version.
   - `mc.ps1` mirrors all of this but has still never been run (no pwsh).
+- **2026-11-23:** schedule emptied; `docs/GETTING_STARTED.md` added; live test plan and suspected problems in `claude/notes/TESTING.md` (replaces the 5.6 checklist).
