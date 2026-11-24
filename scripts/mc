@@ -243,6 +243,9 @@ cmd_start() {
   if is_running; then
     say "The server is already running (or starting). Address: $(out ServerAddress)"; return 0
   fi
+  if [[ -z "$(ips_entries)" ]]; then
+    warn "IP filtering is on and no addresses are allowed, so nobody can connect yet. Use:  mc ips add <address> [name]"
+  fi
   if $update; then run_updater; fi
   awst ecs update-service --cluster "$(out ClusterName)" --service "$(out ServiceName)" --desired-count 1 >/dev/null
   say "Starting... this usually takes 3-6 minutes."

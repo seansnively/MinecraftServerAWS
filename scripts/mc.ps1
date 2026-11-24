@@ -286,6 +286,9 @@ function Invoke-Updater {
 function Cmd-Start([string[]] $a) {
   Load-Server
   if (Test-Running) { Say "The server is already running (or starting). Address: $(Out-Value ServerAddress)"; return }
+  if (@(Get-IpEntries).Count -eq 0) {
+    Write-Warning 'IP filtering is on and no addresses are allowed, so nobody can connect yet. Use:  mc ips add <address> [name]'
+  }
   if ($a -contains '--update') { Invoke-Updater }
   Invoke-Aws @('ecs', 'update-service', '--cluster', (Out-Value ClusterName), '--service', (Out-Value ServiceName), '--desired-count', '1') | Out-Null
   Say 'Starting... this usually takes 3-6 minutes.'

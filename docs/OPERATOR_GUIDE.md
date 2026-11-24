@@ -47,7 +47,7 @@ In the examples below, Mac users type `scripts/mc …` from the project folder, 
 
 - **Starting** takes 3–6 minutes. The command waits and tells you when players can join.
 - **Stopping** takes 1–3 minutes, because it saves and backs up the world first.
-- **Players connect** in Minecraft: **Multiplayer → Add Server**, then paste the address from `mc address`.
+- **Players connect** in Minecraft: **Multiplayer → Add Server**, then paste the address from `mc address`. Their own internet address must also be allowed (`mc ips add`).
 - **Manual and scheduled use don't conflict.**
   - If you start it by hand outside the schedule, it keeps running until you stop it or the next scheduled close.
   - If you stop it during a scheduled session, it stays off until the next scheduled start.
@@ -108,7 +108,7 @@ The update check runs about 20 minutes before each session, and the server start
 | Allow an address directly | `mc ips add 1.2.3.4 Steve` |
 | Only let allowed addresses connect / let any connect | `mc ips on` / `mc ips off` |
 
-IP filtering starts **off**: anyone can reach the server, but only listed players get in. With it on, blocked addresses never reach the server, so they don't show in `mc connections`. Names marked FAILED were never verified and may be fake. It is IPv4 only, up to 39 addresses, and home addresses change from time to time.
+IP filtering starts **on** with nobody allowed, so add each player's address first. With it on, blocked addresses never reach the server, so they don't show in `mc connections`. Names marked FAILED were never verified and may be fake. It is IPv4 only, up to 40 addresses, and home addresses change from time to time.
 
 ## Worlds
 

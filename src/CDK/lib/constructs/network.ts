@@ -5,8 +5,6 @@ import { Construct } from 'constructs';
 export const MINECRAFT_PORT = 25565;
 /** Prefix-list capacity; counts toward the 60-rules-per-security-group quota. */
 export const MAX_ALLOWED_IPS = 40;
-/** While this entry is in the list, IP filtering is off. */
-export const OPEN_TO_ALL = '0.0.0.0/0';
 
 export interface NetworkProps {
   readonly serverName: string;
@@ -20,8 +18,8 @@ export interface NetworkProps {
  * - Free S3 gateway endpoint, so snapshot traffic stays on the AWS network.
  * - Security group: only TCP 25565 inbound. RCON (25575) is never opened; the sidecar reaches it on localhost.
  * - One Elastic IP (RETAIN). Instance user data attaches it at boot.
- * - IP allow list: the game port only accepts addresses in `allowedIps` (a managed prefix list). It ships with
- *   0.0.0.0/0 in it (= off). `mc ips` edits the entries directly, so no redeploy; CloudFormation leaves them
+ * - IP allow list: the game port only accepts addresses in `allowedIps` (a managed prefix list). It ships
+ *   empty (= on, nobody allowed yet); adding 0.0.0.0/0 turns filtering off. `mc ips` edits the entries directly, so no redeploy; CloudFormation leaves them
  *   alone as long as the entries in this template don't change.
  */
 export class Network extends Construct {
@@ -54,7 +52,6 @@ export class Network extends Construct {
       prefixListName: `minecraft-${props.serverName}-allowed-ips`,
       addressFamily: ec2.AddressFamily.IP_V4,
       maxEntries: MAX_ALLOWED_IPS,
-      entries: [{ cidr: OPEN_TO_ALL, description: 'everyone' }],
     });
     this.securityGroup.addIngressRule(ec2.Peer.prefixList(this.allowedIps.prefixListId), ec2.Port.tcp(MINECRAFT_PORT), 'Minecraft Java Edition');
 

@@ -28,9 +28,9 @@ describe('Network', () => {
     }
   });
 
-  test('the IP allow list ships switched off (open to all) with room for players', () => {
+  test('the IP allow list ships switched on and empty: nobody can connect until mc ips add', () => {
     template.hasResourceProperties('AWS::EC2::PrefixList', {
-      AddressFamily: 'IPv4', MaxEntries: 40, Entries: [{ Cidr: '0.0.0.0/0', Description: 'everyone' }],
+      AddressFamily: 'IPv4', MaxEntries: 40, Entries: [],
     });
   });
 

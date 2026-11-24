@@ -360,6 +360,16 @@ describe.each(shells)('operator script (%s)', (shell) => {
       for (const bad of ['1.2.3.999', '0.0.0.0/0', '1.2.3']) expect(run(['ips', 'add', bad]).code).not.toBe(0);
     });
 
+    test('a fresh deploy (empty list) is on; add works, and start warns until someone is allowed', () => {
+      const r = run(['ips'], { ips: [] });
+      expect(r.code).toBe(0);
+      expect(r.stdout).toMatch(/is ON[\s\S]*\(none\)/);
+      expect(run(['ips', 'add', '1.2.3.4', 'Bob'], { ips: [] }).state.ips).toEqual([['1.2.3.4/32', 'Bob']]);
+      expect(run(['ips', 'off'], { ips: [] }).state.ips).toEqual([['0.0.0.0/0', 'everyone']]);
+      expect(run(['start'], { ips: [] }).stderr).toContain('nobody can connect yet');
+      expect(run(['start']).stderr).not.toContain('nobody can connect yet');
+    });
+
     test('on needs at least one address; on/off round trip keeps the list', () => {
       expect(run(['ips', 'on']).stderr).toContain('nobody could connect');
       const on = run(['ips', 'on'], { ips: [['0.0.0.0/0', 'everyone'], ['1.2.3.4/32', 'Bob']] });

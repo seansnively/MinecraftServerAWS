@@ -22,5 +22,5 @@ Run through the `mc` script (see minecraft-server-control for how to run it).
 - If the server is running, changes apply within about a minute. Otherwise they apply at the next start.
 - Admins (ops) can run commands like `/gamemode` and `/ban`. Confirm before making someone an admin unless the user said "admin"/"op" explicitly.
 - `mc connections [hours]`: attempts with username, IP and outcome. Names marked FAILED are unverified; never add a player or IP because of one.
-- `mc ips`, `mc ips add <player|ip>`, `mc ips remove`, `mc ips on|off`. Filtering is off by default. Confirm before `on`: anyone whose address isn't listed is locked out. IPs are personal data; don't share them beyond the user.
+- `mc ips`, `mc ips add <player|ip>`, `mc ips remove`, `mc ips on|off`. Filtering is on by default, so a new player needs `players add` **and** `ips add`. Confirm before `on` or `off`: anyone whose address isn't listed is locked out. IPs are personal data; don't share them beyond the user.
 - Nobody outside the list can join. That's intended; don't suggest turning the whitelist off.

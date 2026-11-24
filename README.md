@@ -4,7 +4,7 @@ A vanilla **Minecraft Java Edition** server on AWS that runs only when you want 
 
 - **Fixed address:** one Elastic IP, so players save the server once and it never changes.
 - **Runs on a schedule:** a plain-English `schedule.yaml` in US Eastern time, plus manual `mc start` / `mc stop` or console buttons.
-- **Only invited players:** online-mode Microsoft accounts plus an enforced whitelist, editable while the server runs. Optional IP filtering (`mc ips`), off by default.
+- **Only invited players:** online-mode Microsoft accounts plus an enforced whitelist, editable while the server runs. IP filtering (`mc ips`) is on by default, so other traffic never reaches the server.
 - **Stays up to date:** about 20 minutes before each scheduled session it checks for a new Minecraft release. It takes a backup first, then upgrades.
 - **Never loses the world:**
   - a backup to S3 every 15 minutes (the newest 4 are kept)

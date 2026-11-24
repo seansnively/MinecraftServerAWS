@@ -69,6 +69,7 @@ When it finishes it prints the outputs. Note **`ServerAddress`**, which is what 
 cd ../..                      # repository root
 scripts/mc setup friends      # use your serverName
 scripts/mc status
+scripts/mc ips add 1.2.3.4 YOURNAME   # IP filtering is on: allow your own address (search: what is my IP)
 scripts/mc start              # first start: 3-6 minutes (generates the world)
 ```
 
@@ -77,8 +78,9 @@ Then go through this checklist. It's also TASKS 5.6, and the results go in `clau
 - [ ] Join from Minecraft with a whitelisted account at the `ServerAddress`.
 - [ ] A non-whitelisted account is refused ("You are not white-listed on this server").
 - [ ] `mc players add <name>` while running: they can join within about a minute.
-- [ ] `mc connections` shows the refused attempt and the successful join, with their public IPs.
-- [ ] `mc ips add <you>`, `mc ips on`: you can still join, another network can't. Then `mc ips off` if you don't want it.
+- [ ] (from an allowed address) `mc connections` shows the refused attempt and the successful join, with their public IPs.
+- [ ] IP filtering: you can join, but a phone hotspot can't even see the server in the list.
+- [ ] `mc ips off`, rejoin, `mc ips add <yourname>`, `mc ips on` works.
 - [ ] A `--creative --seed 12345` world starts in creative with that seed (`/seed`).
 - [ ] After 15+ minutes of play, `mc backups` lists an `auto/` backup and the Health dashboard shows it.
 - [ ] `mc world save test` creates a `manual/` backup.

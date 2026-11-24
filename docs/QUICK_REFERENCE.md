@@ -58,7 +58,8 @@ Find your question, click it to open the answer. Type the commands exactly as sh
 
 <details><summary>How do I let someone in?</summary>
 
-`mc players add USERNAME` (their Minecraft Java username)
+1. `mc players add USERNAME` (their Minecraft Java username)
+2. `mc ips add 1.2.3.4 USERNAME` (their internet address)
 
 - <details><summary>They still can't join. Why?</summary>
 
@@ -93,14 +94,15 @@ Find your question, click it to open the answer. Type the commands exactly as sh
 
 <details><summary>Is the server limited to certain IP addresses?</summary>
 
-Not unless you turn that on. The player list is always on; IP filtering starts off. `mc ips` shows which.
+Yes. Only addresses you allow can reach the server, and a new server starts with none allowed. `mc ips` shows the list.
 
-- <details><summary>How do I turn IP filtering on?</summary>
+- <details><summary>How do I allow a player's address?</summary>
 
-  1. Have everyone join once.
-  2. For each player: `mc ips add USERNAME`
-  3. Check the list: `mc ips`
-  4. `mc ips on`
+  Ask them to search the web for "what is my IP" at home (they need the one like 1.2.3.4), then `mc ips add 1.2.3.4 USERNAME`.
+  </details>
+- <details><summary>They can't find their address</summary>
+
+  With the server on and the player on the player list: `mc ips off`, have them join, wait a minute, `mc ips add USERNAME`, wait a few seconds, `mc ips on`.
   </details>
 - <details><summary>Someone suddenly can't connect</summary>
 
