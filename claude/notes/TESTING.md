@@ -120,3 +120,6 @@ Safe to use for real: A to E all PASS and S1 to S5 resolved. Done: every row has
 | 2026-11-29 | T-02 | partial | Identity checked by the owner (an admin-named IAM user in the expected account); Lambda concurrency 1000/1000 unreserved, so S1 is ruled out. Still to check: EC2 and EIP quotas. |
 | 2026-11-29 | T-02 | partial | The deploying IAM user has AdministratorAccess. EC2 and EIP quotas are still unchecked. |
 | 2026-11-29 | S2/S3 | code fix | bash + PowerShell: server_state() adds STOPPING (tasks with desired STOPPED not yet STOPPED). 4 new script tests. Live check pending. |
+| 2026-11-29 | T-10 | PASS | Bootstrap, then deploy CREATE_COMPLETE in 401 s (98 resources, both images built). |
+| 2026-11-29 | T-11 | PASS | `mc setup`, `mc status` show STOPPED, the address, main-26.3 and 26.3. |
+| 2026-11-29 | T-12 | PASS | ASG desired 0 with 0 instances; schedule group empty; reconciler Lambda (java25) ran on deploy and reconciled 0 schedules. IP list ON and empty; player list has the owner (admin). |
