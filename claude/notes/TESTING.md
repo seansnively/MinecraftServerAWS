@@ -117,4 +117,5 @@ Safe to use for real: A to E all PASS and S1 to S5 resolved. Done: every row has
 ## Log
 | Date | ID | Result | Evidence |
 |---|---|---|---|
-| 2026-11-29 | T-02 | partial | Identity checked by the owner (an admin-named IAM user in the expected account); Lambda concurrency 1000/1000 unreserved, so S1 is ruled out. Still to check: this user's policies, EC2 and EIP quotas. |
+| 2026-11-29 | T-02 | partial | Identity checked by the owner (an admin-named IAM user in the expected account); Lambda concurrency 1000/1000 unreserved, so S1 is ruled out. Still to check: EC2 and EIP quotas. |
+| 2026-11-29 | T-02 | partial | The deploying IAM user has AdministratorAccess. EC2 and EIP quotas are still unchecked. |
