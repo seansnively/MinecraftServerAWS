@@ -59,7 +59,7 @@ export class Control extends Construct {
               inputs: { Service: 'ecs', Api: 'UpdateService', cluster, service, desiredCount: desired },
             },
             {
-              name: desired ? 'WaitUntilRunning' : 'WaitUntilStoppedAndBackedUp',
+              name: desired ? 'WaitUntilRunning' : 'WaitUntilNoLongerRunning',
               action: 'aws:waitForAwsResourceProperty',
               timeoutSeconds: 900,
               inputs: {
@@ -74,7 +74,7 @@ export class Control extends Construct {
     this.startRunbook = runbook('StartRunbook', `Minecraft-${server}-Start`, 1,
       `Start the Minecraft server '${server}'. Players can join 3-6 minutes after this finishes.`);
     this.stopRunbook = runbook('StopRunbook', `Minecraft-${server}-Stop`, 0,
-      `Stop the Minecraft server '${server}'. It saves and takes a final backup first (1-3 minutes).`);
+      `Stop the Minecraft server '${server}'. Players are disconnected and the final backup is uploaded for 1-3 minutes after this finishes; 'mc status' shows STOPPING until then.`);
 
     const arn = (service_: string, resource: string, resourceName?: string) =>
       stack.formatArn({ service: service_, resource, resourceName });

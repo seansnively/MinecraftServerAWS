@@ -67,11 +67,40 @@ describe.each(shells)('operator script (%s)', (shell) => {
       expect(r.state.calls!.some((c) => c.op === 'update-service')).toBe(false);
     });
 
-    test('stop sets desiredCount 0 and waits for the final backup', () => {
-      const r = run(['stop'], { service: { desired: 1, running: 1, pending: 0 } });
+    test('stop waits for the task to finish stopping, then confirms the final backup exists', () => {
+      const r = run(['stop'], { service: { desired: 1, running: 1, pending: 0 }, stoppingPolls: 3 });
       expect(r.code).toBe(0);
-      expect(r.stdout).toContain('The world is backed up');
+      expect(r.stdout).toMatch(/Final backup saved: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} +shutdown/);
       expect(r.state.service).toEqual({ desired: 0, running: 0, pending: 0 });
+      expect(r.state.stopping).toBe(0);
+      const polls = r.state.calls!.filter((c) => c.op === 'describe-tasks' && String(c.opts.query).includes('lastStatus'));
+      expect(polls.length).toBeGreaterThanOrEqual(3);
+    });
+
+    test('stop never claims a backup that was not made', () => {
+      const r = run(['stop'], { service: { desired: 1, running: 1, pending: 0 }, noShutdownSave: true });
+      expect(r.code).not.toBe(0);
+      expect(r.stdout).not.toContain('Final backup saved');
+      expect(r.stderr).toContain('no final backup was found');
+    });
+
+    test('stop while already stopping waits for it, and finds that backup', () => {
+      const r = run(['stop'], { stopping: 2, shutdownSavePending: true });
+      expect(r.code).toBe(0);
+      expect(r.state.calls!.some((c) => c.op === 'update-service')).toBe(false);
+      expect(r.stdout).toContain('Final backup saved');
+    });
+
+    test('while stopping: status says so, world commands refuse, start waits first', () => {
+      const stopping = { stopping: 5, shutdownSavePending: true };
+      expect(run(['status'], stopping).stdout).toContain('STOPPING (saving the final backup)');
+      expect(run(['world', 'new', 'x', '--version', '26.3'], stopping).stderr).toContain('still stopping');
+      const start = run(['start'], { stopping: 2, shutdownSavePending: true });
+      expect(start.stdout).toContain('still saving');
+      const ops = start.state.calls!.map((c) => c.op);
+      expect(ops.lastIndexOf('describe-tasks')).toBeLessThan(ops.length);
+      expect(start.state.service!.desired).toBe(1);
+      expect(start.state.stopping).toBe(0);
     });
 
     test('status shows state, address, world, version and next sessions', () => {

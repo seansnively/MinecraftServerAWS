@@ -84,8 +84,32 @@ function Get-ServiceCounts {
   $p = $t -split "\s+"
   [pscustomobject]@{ Desired = [int]$p[0]; Running = [int]$p[1]; Pending = [int]$p[2] }
 }
-function Test-Running { $c = Get-ServiceCounts; ($c.Desired + $c.Running + $c.Pending) -gt 0 }
-function Assert-Stopped { if (Test-Running) { Fail 'the server is running. Stop it first with:  mc stop' } }
+# Tasks ECS is still shutting down (the final backup runs then, after runningCount is already 0).
+function Get-StoppingTasks {
+  $arns = Invoke-Aws @('ecs', 'list-tasks', '--cluster', (Out-Value ClusterName), '--service-name', (Out-Value ServiceName),
+    '--desired-status', 'STOPPED', '--query', 'taskArns')
+  $list = @($arns -split '\s+' | Where-Object { $_ -and $_ -ne 'None' })
+  if ($list.Count -eq 0) { return 0 }
+  [int](Invoke-Aws (@('ecs', 'describe-tasks', '--cluster', (Out-Value ClusterName), '--tasks') + $list + @('--query', "length(tasks[?lastStatus!='STOPPED'])")))
+}
+function Get-ServerState { # RUNNING | STARTING | STOPPING | STOPPED
+  $c = Get-ServiceCounts
+  if ($c.Desired -eq 0) {
+    if (($c.Running + $c.Pending) -gt 0 -or (Get-StoppingTasks) -gt 0) { 'STOPPING' } else { 'STOPPED' }
+  } elseif ($c.Running -gt 0) { 'RUNNING' } else { 'STARTING' }
+}
+function Test-Running { (Get-ServerState) -ne 'STOPPED' }
+function Assert-Stopped {
+  switch (Get-ServerState) {
+    'STOPPED' { }
+    'STOPPING' { Fail 'the server is still stopping and saving its final backup. Wait a few minutes (or run: mc stop, which waits)' }
+    default { Fail 'the server is running. Stop it first with:  mc stop' }
+  }
+}
+function Get-ShutdownSaveSince([string] $world, [string] $since) {
+  $t = Invoke-Aws -AllowFailure @('s3api', 'list-objects-v2', '--bucket', (Out-Value BackupBucketName), '--prefix', "$(WorldPrefix $world)shutdown/", '--query', 'Contents[].Key')
+  @("$t" -split '\s+' | Where-Object { $_ -match '\.tar\.gz$' -and [string]::CompareOrdinal(($_ -split '/')[-1], $since) -ge 0 } | Sort-Object) | Select-Object -Last 1
+}
 
 function Get-MinecraftHealth {
   $task = Invoke-Aws @('ecs', 'list-tasks', '--cluster', (Out-Value ClusterName), '--service-name', (Out-Value ServiceName), '--query', 'taskArns[0]')
@@ -259,11 +283,15 @@ function Test-ScheduleOrReport([string] $yaml) {
 
 function Cmd-Status {
   Load-Server
-  $c = Get-ServiceCounts
-  if ($c.Running -gt 0) {
-    $h = Get-MinecraftHealth
-    if ($h -eq 'HEALTHY') { Say 'Server:   RUNNING (ready to join)' } else { Say "Server:   STARTING ($(if ($h) { $h } else { 'booting' }))" }
-  } elseif (($c.Desired + $c.Pending) -gt 0) { Say 'Server:   STARTING (machine booting)' } else { Say 'Server:   STOPPED' }
+  switch (Get-ServerState) {
+    'RUNNING' {
+      $h = Get-MinecraftHealth
+      if ($h -eq 'HEALTHY') { Say 'Server:   RUNNING (ready to join)' } else { Say "Server:   STARTING ($(if ($h) { $h } else { 'booting' }))" }
+    }
+    'STARTING' { Say 'Server:   STARTING (machine booting)' }
+    'STOPPING' { Say 'Server:   STOPPING (saving the final backup)' }
+    default { Say 'Server:   STOPPED' }
+  }
   Say "Address:  $(Out-Value ServerAddress)"
   Say "World:    $(Get-Param active-world)"
   $hold = if ((Get-Param hold-version) -eq 'true') { '  (automatic updates paused)' } else { '' }
@@ -285,7 +313,13 @@ function Invoke-Updater {
 
 function Cmd-Start([string[]] $a) {
   Load-Server
-  if (Test-Running) { Say "The server is already running (or starting). Address: $(Out-Value ServerAddress)"; return }
+  $state = Get-ServerState
+  if ($state -eq 'RUNNING' -or $state -eq 'STARTING') { Say "The server is already running (or starting). Address: $(Out-Value ServerAddress)"; return }
+  if ($state -eq 'STOPPING') {
+    Say 'The last session is still saving. Waiting for it to finish first...'
+    if (-not (Wait-Until { (Get-ServerState) -eq 'STOPPED' } 900)) { Fail 'the previous session is still stopping after 15 minutes. Check: mc status' }
+    Say ''
+  }
   if (@(Get-IpEntries).Count -eq 0) {
     Write-Warning 'IP filtering is on and no addresses are allowed, so nobody can connect yet. Use:  mc ips add <address> [name]'
   }
@@ -298,11 +332,26 @@ function Cmd-Start([string[]] $a) {
 
 function Cmd-Stop {
   Load-Server
-  if (-not (Test-Running)) { Say 'The server is already stopped.'; return }
-  Invoke-Aws @('ecs', 'update-service', '--cluster', (Out-Value ClusterName), '--service', (Out-Value ServiceName), '--desired-count', '0') | Out-Null
-  Say 'Stopping (saving and taking a final backup)...'
-  if (Wait-Until { -not (Test-Running) } 900) { Say ''; Say 'Stopped. The world is backed up.' }
-  else { Write-Warning 'still stopping after 15 minutes. Check with:  mc status' }
+  $state = Get-ServerState
+  if ($state -eq 'STOPPED') { Say 'The server is already stopped.'; return }
+  $world = Get-Param active-world
+  if ($state -eq 'STOPPING') { $since = (Get-Date).ToUniversalTime().AddMinutes(-20).ToString("yyyy-MM-dd'T'HH-mm-ss'Z'") }
+  else {
+    $since = Get-UtcStamp
+    Invoke-Aws @('ecs', 'update-service', '--cluster', (Out-Value ClusterName), '--service', (Out-Value ServiceName), '--desired-count', '0') | Out-Null
+  }
+  Say 'Stopping: disconnecting players, saving and taking a final backup (usually 1-3 minutes)...'
+  if (-not (Wait-Until { (Get-ServerState) -eq 'STOPPED' } 900)) {
+    Fail 'still stopping after 15 minutes, so the final backup is not confirmed. Check: mc status   and   mc logs backup'
+  }
+  Say ''
+  $key = Get-ShutdownSaveSince $world $since
+  if ($key) { Say "Stopped. Final backup saved: $key" }
+  else {
+    Write-Warning "the server stopped, but no final backup was found for $world."
+    Write-Warning 'Your newest backup is still there (see: mc backups). Up to 15 minutes of play may be missing. Check: mc logs backup'
+    exit 1
+  }
 }
 
 function Cmd-Schedule([string[]] $a) {

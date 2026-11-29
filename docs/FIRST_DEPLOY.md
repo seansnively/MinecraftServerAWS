@@ -84,7 +84,7 @@ Then go through this checklist. It's also TASKS 5.6, and the results go in `clau
 - [ ] A `--creative --seed 12345` world starts in creative with that seed (`/seed`).
 - [ ] After 15+ minutes of play, `mc backups` lists an `auto/` backup and the Health dashboard shows it.
 - [ ] `mc world save test` creates a `manual/` backup.
-- [ ] `mc stop` finishes with "The world is backed up", and `mc backups` lists a `shutdown/` backup.
+- [ ] `mc stop` finishes with "Final backup saved", and `mc backups` lists a `shutdown/` backup.
 - [ ] `mc start` again: your builds are still there (the world was restored from S3).
 - [ ] A scheduled start and stop happen at the right times. Add a one-off session 30 minutes out with `mc schedule edit` to test this quickly.
 - [ ] `mc start --update` reports the current version (nothing to update).

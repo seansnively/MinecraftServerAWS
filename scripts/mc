@@ -35,6 +35,7 @@ load_server() {
   if [[ -z "$SERVER" ]]; then SERVER="${MC_SERVER:-}"; fi
   if [[ -z "$SERVER" && -f "$CONFIG_FILE" ]]; then SERVER="$(sed -n 's/^server=//p' "$CONFIG_FILE" | head -1)"; fi
   [[ -n "$SERVER" ]] || die "no server selected. Run:  mc setup <server-name>   (the serverName from server.yaml)"
+  out ClusterName >/dev/null # fetch the stack outputs once, in this shell, so $(...) subshells reuse them
 }
 
 # Stack outputs, fetched once per run.
@@ -76,9 +77,45 @@ service_counts() { # -> "desired running pending"
   awst ecs describe-services --cluster "$(out ClusterName)" --services "$(out ServiceName)" \
     --query 'services[0].[desiredCount,runningCount,pendingCount]' | tr '\t' ' '
 }
-is_running() { local d r p; read -r d r p <<<"$(service_counts)"; [[ "$d" != "0" || "$r" != "0" || "$p" != "0" ]]; }
+# Tasks ECS is still shutting down (desired STOPPED, not yet STOPPED). The final backup runs during this time,
+# after runningCount has already dropped to 0, so runningCount alone can't say "fully stopped".
+stopping_tasks() {
+  local arns
+  arns="$(awst ecs list-tasks --cluster "$(out ClusterName)" --service-name "$(out ServiceName)" --desired-status STOPPED \
+    --query 'taskArns' | tr '\t' ' ')"
+  if [[ -z "${arns// /}" || "$arns" == "None" ]]; then echo 0; return 0; fi
+  # shellcheck disable=SC2086 # one argument per task ARN
+  awst ecs describe-tasks --cluster "$(out ClusterName)" --tasks $arns --query "length(tasks[?lastStatus!='STOPPED'])"
+}
+# RUNNING | STARTING | STOPPING | STOPPED
+server_state() {
+  local d r p s; read -r d r p <<<"$(service_counts)"
+  if [[ "$d" == "0" ]]; then
+    s="$(stopping_tasks)"
+    if [[ "$r" != "0" || "$p" != "0" || "$s" != "0" ]]; then echo STOPPING; else echo STOPPED; fi
+  elif [[ "$r" != "0" ]]; then echo RUNNING
+  else echo STARTING; fi
+}
+is_running() { [[ "$(server_state)" != STOPPED ]]; }
 require_stopped() {
-  if is_running; then die "the server is running. Stop it first with:  mc stop"; fi
+  case "$(server_state)" in
+    STOPPED) ;;
+    STOPPING) die "the server is still stopping and saving its final backup. Wait a few minutes (or run: mc stop, which waits)" ;;
+    *) die "the server is running. Stop it first with:  mc stop" ;;
+  esac
+}
+wait_until_stopped() { # max seconds; returns 1 on timeout
+  local waited=0
+  while (( waited < $1 )); do
+    [[ "$(server_state)" == STOPPED ]] && return 0
+    printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + STEP ))
+  done
+  return 1
+}
+# Newest shutdown save of a world taken at or after a UTC stamp (yyyy-mm-ddTHH-MM-SSZ), or nothing.
+shutdown_save_since() {
+  awst s3api list-objects-v2 --bucket "$(out BackupBucketName)" --prefix "$(world_prefix "$1")shutdown/" --query 'Contents[].Key' \
+    | tr '\t' '\n' | awk -v since="$2" '{ n = split($0, p, "/"); if (p[n] >= since && p[n] ~ /\.tar\.gz$/) print $0 }' | sort | tail -1
 }
 
 minecraft_health() { # HEALTHY | UNHEALTHY | UNKNOWN | (empty if no task)
@@ -151,6 +188,7 @@ choose_save() { # full key of a save of the active world; opens on the Minecraft
 }
 
 utc_stamp() { date -u +%Y-%m-%dT%H-%M-%SZ; }
+utc_stamp_minutes_ago() { date -u -v-"$1"M +%Y-%m-%dT%H-%M-%SZ 2>/dev/null || date -u -d "$1 minutes ago" +%Y-%m-%dT%H-%M-%SZ; }
 
 confirm() { # confirm "<prompt>" "<exact text to type>"
   local answer
@@ -221,14 +259,16 @@ cmd_address() { load_server; out ServerAddress; echo; }
 
 cmd_status() {
   load_server
-  local d r p health world version hold
-  read -r d r p <<<"$(service_counts)"
+  local health world version hold
   world="$(param active-world)"; version="$(param version)"; hold="$(param hold-version)"
-  if [[ "$r" != "0" ]]; then
-    health="$(minecraft_health)"
-    if [[ "$health" == "HEALTHY" ]]; then say "Server:   RUNNING (ready to join)"; else say "Server:   STARTING (${health:-booting})"; fi
-  elif [[ "$d" != "0" || "$p" != "0" ]]; then say "Server:   STARTING (machine booting)"
-  else say "Server:   STOPPED"; fi
+  case "$(server_state)" in
+    RUNNING)
+      health="$(minecraft_health)"
+      if [[ "$health" == "HEALTHY" ]]; then say "Server:   RUNNING (ready to join)"; else say "Server:   STARTING (${health:-booting})"; fi ;;
+    STARTING) say "Server:   STARTING (machine booting)" ;;
+    STOPPING) say "Server:   STOPPING (saving the final backup)" ;;
+    *) say "Server:   STOPPED" ;;
+  esac
   say "Address:  $(out ServerAddress)"
   say "World:    $world"
   say "Version:  $version$([[ "$hold" == "true" ]] && echo '  (automatic updates paused)')"
@@ -240,9 +280,13 @@ cmd_start() {
   load_server
   local update=false
   [[ "${1:-}" == "--update" ]] && update=true
-  if is_running; then
-    say "The server is already running (or starting). Address: $(out ServerAddress)"; return 0
-  fi
+  case "$(server_state)" in
+    RUNNING|STARTING) say "The server is already running (or starting). Address: $(out ServerAddress)"; return 0 ;;
+    STOPPING)
+      say "The last session is still saving. Waiting for it to finish first..."
+      wait_until_stopped 900 || die "the previous session is still stopping after 15 minutes. Check: mc status"
+      echo ;;
+  esac
   if [[ -z "$(ips_entries)" ]]; then
     warn "IP filtering is on and no addresses are allowed, so nobody can connect yet. Use:  mc ips add <address> [name]"
   fi
@@ -262,15 +306,29 @@ cmd_start() {
 
 cmd_stop() {
   load_server
-  if ! is_running; then say "The server is already stopped."; return 0; fi
-  awst ecs update-service --cluster "$(out ClusterName)" --service "$(out ServiceName)" --desired-count 0 >/dev/null
-  say "Stopping (saving and taking a final backup)..."
-  local waited=0
-  while (( waited < 900 )); do
-    if ! is_running; then say ""; say "Stopped. The world is backed up."; return 0; fi
-    printf '.'; sleep "$POLL_SECONDS"; waited=$(( waited + STEP ))
-  done
-  echo; warn "still stopping after 15 minutes. Check with:  mc status"
+  local state world since key
+  state="$(server_state)"
+  if [[ "$state" == STOPPED ]]; then say "The server is already stopped."; return 0; fi
+  world="$(param active-world)"
+  if [[ "$state" == STOPPING ]]; then
+    since="$(utc_stamp_minutes_ago 20)" # it was stopped before this command; its backup may already be there
+  else
+    since="$(utc_stamp)"
+    awst ecs update-service --cluster "$(out ClusterName)" --service "$(out ServiceName)" --desired-count 0 >/dev/null
+  fi
+  say "Stopping: disconnecting players, saving and taking a final backup (usually 1-3 minutes)..."
+  if ! wait_until_stopped 900; then
+    echo; die "still stopping after 15 minutes, so the final backup is not confirmed. Check: mc status   and   mc logs backup"
+  fi
+  echo
+  key="$(shutdown_save_since "$world" "$since")"
+  if [[ -n "$key" ]]; then
+    say "Stopped. Final backup saved: $(save_line "$key 0" | sed 's/  *0\.0 MB$//')"
+  else
+    warn "the server stopped, but no final backup was found for $world."
+    warn "Your newest backup is still there (see: mc backups). Up to 15 minutes of play may be missing. Check: mc logs backup"
+    return 1
+  fi
 }
 
 run_updater() {

@@ -15,8 +15,8 @@ First AWS deploy and end-to-end verification. Nothing here has run yet. Unit and
 | ID | Suspicion | Why | If true |
 |---|---|---|---|
 | S1 | ~~Deploy fails on Lambda concurrency~~ **Ruled out 2026-11-29: account limit is 1000** | Reconciler reserves 1; AWS requires 10 left unreserved; new accounts may have a limit of 10 | Remove the reservation |
-| S2 | `mc stop` says "backed up" too early | It waits for runningCount 0, which may drop while containers are still stopping | Wait for the task to reach STOPPED and check a new shutdown/ save |
-| S3 | World commands run during the final backup | Same cause: `require_stopped` uses the same counts | Same fix |
+| S2 | **Fixed in code 2026-11-29; verify live:** `mc stop` waits until no task is still stopping, then confirms a new shutdown save exists (else warns and exits 1) | runningCount drops while containers still stop | Check T-40 timings |
+| S3 | **Fixed in code 2026-11-29; verify live:** world/restore commands refuse while STOPPING; `mc start` waits | same | Check T-40, T-48 |
 | S4 | ECS agent starts before the EIP is attached | Assumed: ecs.service follows cloud-init | Delay the agent in user data |
 | S5 | `backup` doesn't get its full stop window | Stop order and per-container timeouts are assumed | Adjust timeouts or signal handling |
 | S6 | Schedule start/stop does nothing | `Cluster`/`Service`/`DesiredCount` casing unverified | Fix ScheduleReconciler input |
@@ -119,3 +119,4 @@ Safe to use for real: A to E all PASS and S1 to S5 resolved. Done: every row has
 |---|---|---|---|
 | 2026-11-29 | T-02 | partial | Identity checked by the owner (an admin-named IAM user in the expected account); Lambda concurrency 1000/1000 unreserved, so S1 is ruled out. Still to check: EC2 and EIP quotas. |
 | 2026-11-29 | T-02 | partial | The deploying IAM user has AdministratorAccess. EC2 and EIP quotas are still unchecked. |
+| 2026-11-29 | S2/S3 | code fix | bash + PowerShell: server_state() adds STOPPING (tasks with desired STOPPED not yet STOPPED). 4 new script tests. Live check pending. |

@@ -27,6 +27,6 @@ The server is controlled only through the project's `mc` script, which wraps the
 ## Rules
 - **Stopping kicks everyone.** If `mc status` shows it RUNNING and the user didn't clearly ask to stop it now, confirm first.
 - Starting outside the schedule is fine. The server then runs until a manual stop or the next scheduled close, and it never stops itself for being empty. Mention this when you start it outside a session.
-- After `mc start`, report the address. After `mc stop`, confirm the "world is backed up" line appeared.
+- After `mc start`, report the address. After `mc stop`, confirm the "Final backup saved" line appeared; if it warns that no final backup was found, tell the user and check `mc logs backup`.
 - If start takes more than 10 minutes, check `mc status` and `mc logs restore`, then `mc logs`, and explain what you find. Don't retry in a loop.
 - "Minecraft did not start: version too old" means the world was saved on a newer version. Fix it with `mc world load <active-world>` (see the minecraft-worlds skill), then start again.

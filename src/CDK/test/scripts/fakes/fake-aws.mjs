@@ -34,6 +34,12 @@ state.calls.push({ service, op, rest, opts });
 
 const out = [];
 let code = 0;
+function finishStop() {
+  if (state.stopping > 0 || !state.shutdownSavePending) return;
+  const ts = new Date().toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-');
+  state.s3[`worlds/friends/${state.params['/minecraft/friends/active-world']}/shutdown/${ts}_26.3.tar.gz`] = 'final';
+  state.shutdownSavePending = false;
+}
 const save = () => fs.writeFileSync(file, JSON.stringify(state, null, 2));
 const fail = (msg, c = 254) => { process.stderr.write(msg + '\n'); code = c; };
 
@@ -60,11 +66,23 @@ switch (`${service} ${op}`) {
   case 'ecs update-service': {
     const n = Number(opts['desired-count']);
     state.service = { desired: n, running: n, pending: 0 };
+    if (n === 0) {
+      // Like ECS: runningCount drops at once, but the task keeps STOPPING while the final backup is taken.
+      state.stopping = state.stoppingPolls ?? 0;
+      state.shutdownSavePending = !state.noShutdownSave;
+      finishStop();
+    }
     break;
   }
-  case 'ecs list-tasks': out.push(state.service.running > 0 ? 'arn:aws:ecs:us-east-1:111111111111:task/mc/abc' : 'None'); break;
+  case 'ecs list-tasks':
+    if (opts['desired-status'] === 'STOPPED') { out.push(state.stopping > 0 ? 'arn:aws:ecs:us-east-1:111111111111:task/mc/old' : 'None'); break; }
+    out.push(state.service.running > 0 ? 'arn:aws:ecs:us-east-1:111111111111:task/mc/abc' : 'None'); break;
   case 'ecs describe-tasks':
-    if (String(opts.query).includes('healthStatus')) out.push(state.health ?? 'HEALTHY');
+    if (String(opts.query).includes('lastStatus')) {
+      out.push(String(state.stopping > 0 ? 1 : 0));
+      if (state.stopping > 0) state.stopping -= 1;
+      finishStop();
+    } else if (String(opts.query).includes('healthStatus')) out.push(state.health ?? 'HEALTHY');
     else if (String(opts.query).includes('exitCode')) out.push(String(state.updaterExitCode ?? 0));
     break;
   case 'ecs run-task':
