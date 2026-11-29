@@ -123,3 +123,11 @@ Safe to use for real: A to E all PASS and S1 to S5 resolved. Done: every row has
 | 2026-11-29 | T-10 | PASS | Bootstrap, then deploy CREATE_COMPLETE in 401 s (98 resources, both images built). |
 | 2026-11-29 | T-11 | PASS | `mc setup`, `mc status` show STOPPED, the address, main-26.3 and 26.3. |
 | 2026-11-29 | T-12 | PASS | ASG desired 0 with 0 instances; schedule group empty; reconciler Lambda (java25) ran on deploy and reconciled 0 schedules. IP list ON and empty; player list has the owner (admin). |
+| 2026-11-29 | T-13 | PASS | Alert email subscription confirmed (SNS shows a confirmed subscription). Billing alerts enabled; AWS/Billing metrics present. |
+| 2026-11-29 | T-35 | PASS (owner) | `ips off`, owner joined, `ips add <player>` added the joined-from address, `ips on`. One FAILED attempt before the JOINED one (normal first-connect sign-in). |
+| 2026-11-29 | T-34 | PASS | The vanilla 26.3 join line `NAME[/IP:PORT] logged in with entity id` matched; `connections` shows JOINED with the public IP. |
+| 2026-11-29 | T-21 | PASS | `world new build --creative` then `mc start`: restore 23:40:39, Done 23:41:10 (3.1 s world gen), backup sidecar 23:41:31. |
+| 2026-11-29 | T-23 | PASS | restore exited, minecraft healthy, backup sidecar running; only JVM native-access/Unsafe warnings. |
+| 2026-11-29 | T-25 | PASS | PlayersOnline 1, ServerUp 1, TickTimeMs avg 3.0 / max 6.6 on m8g.large, LastBackupAgeSeconds present. |
+| 2026-11-29 | T-40 | partial | `mc stop` with the owner online returned "Final backup saved" (shutdown/, 12.4 MB) and exit 0. Stop came 14 min after start, so no auto/ save yet (T-42 still open). Timings and instance-gone not recorded. |
+| 2026-11-29 | change | - | `viewDistance`/`simulationDistance` added to server.yaml (owner wants 32); size medium -> large. Needs a deploy. |

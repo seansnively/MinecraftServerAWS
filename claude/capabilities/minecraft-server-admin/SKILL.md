@@ -17,8 +17,10 @@ Deploying changes real AWS infrastructure and needs administrator credentials. *
 
 The fixed cost (Elastic IP, ~$3.65/mo) doesn't depend on size. Lag alarms or "TickTimeMs" above 50 ms on the Health dashboard suggest going up one size.
 
+`viewDistance` (3-32, Minecraft's default 10) is how far players can see; 32 roughly needs `large`. `simulationDistance` (5-32) is where crops grow and mobs move and costs the most CPU; keep it near 10.
+
 ## Workflow
-1. Edit `src/CDK/config/server.yaml` (`size`, `motd`, `difficulty`, `maxPlayers`, `alerts.email`, `alerts.monthlyBudgetUsd`). Players and the schedule are **not** changed here after the first deploy; use the minecraft-players / minecraft-schedule skills.
+1. Edit `src/CDK/config/server.yaml` (`size`, `motd`, `difficulty`, `maxPlayers`, `viewDistance`, `simulationDistance`, `alerts.email`, `alerts.monthlyBudgetUsd`). Players and the schedule are **not** changed here after the first deploy; use the minecraft-players / minecraft-schedule skills.
 2. Validate locally: `cd src/CDK && npx tsc && npm test`. Optionally `npx cdk diff` and summarize the diff for the user.
 3. Confirm with the user. Then `scripts/mc stop` (if running) and `scripts/mc deploy`. Docker/Colima must be running (`colima start`). The deploy takes several minutes and may ask to approve IAM changes; let the user approve.
 4. Afterwards: `mc start` if they want to play, and report the result.

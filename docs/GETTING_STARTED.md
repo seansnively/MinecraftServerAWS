@@ -24,7 +24,7 @@ ops: [YOURNAME]
 alerts:
   email: YOU@EXAMPLE.COM
 ```
-Other settings (size, message, difficulty) are in `src/CDK/config/server.yaml`.
+Other settings (size, message, difficulty, view distance) are in `src/CDK/config/server.yaml`.
 
 **3. Prepare the account.** Only needed once:
 ```

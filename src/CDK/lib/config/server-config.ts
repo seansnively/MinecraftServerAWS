@@ -25,6 +25,10 @@ export const ServerConfigSchema = z
     motd: z.string().max(59).default('A Minecraft Server'),
     difficulty: z.enum(['peaceful', 'easy', 'normal', 'hard']).default('normal'),
     maxPlayers: z.number().int().min(1).max(100).default(10),
+    /** Chunks the server sends each player (server.properties view-distance; Minecraft allows 3-32). */
+    viewDistance: z.number().int().min(3).max(32).default(10),
+    /** Chunks around each player where crops grow and mobs move (simulation-distance; 5-32). */
+    simulationDistance: z.number().int().min(5).max(32).default(10),
     players: z.array(MinecraftUsername).default([]),
     ops: z.array(MinecraftUsername).default([]),
     alerts: z

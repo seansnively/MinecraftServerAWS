@@ -35,4 +35,20 @@ describe('MinecraftServer construct (scaffold)', () => {
     });
     expect(() => Template.fromStack(stack)).not.toThrow();
   });
+
+  test('view and simulation distance from server.yaml reach the Minecraft container', () => {
+    const app = new cdk.App({ context: NO_BUNDLING });
+    const stack = new MinecraftStack(app, 'Minecraft-friends', {
+      config: parseServerConfig('serverName: friends\nviewDistance: 32\nsimulationDistance: 12\n'),
+      env: { account: '111111111111', region: 'us-east-1' },
+    });
+    const defs = Template.fromStack(stack).findResources('AWS::ECS::TaskDefinition');
+    const env = Object.values(defs)
+      .flatMap((d) => d.Properties.ContainerDefinitions as Array<{ Name: string; Environment?: Array<{ Name: string; Value: string }> }>)
+      .find((c) => c.Name === 'minecraft')!.Environment!;
+    expect(env).toEqual(expect.arrayContaining([
+      { Name: 'VIEW_DISTANCE', Value: '32' },
+      { Name: 'SIMULATION_DISTANCE', Value: '12' },
+    ]));
+  });
 });

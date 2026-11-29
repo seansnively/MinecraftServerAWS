@@ -23,7 +23,15 @@ export class MinecraftStack extends cdk.Stack {
       serverName: config.serverName,
       size: config.size,
       instanceType: config.instanceType,
-      minecraft: { difficulty: config.difficulty, motd: config.motd, maxPlayers: config.maxPlayers },
+      minecraft: {
+        difficulty: config.difficulty,
+        motd: config.motd,
+        maxPlayers: config.maxPlayers,
+        serverProperties: {
+          'view-distance': `${config.viewDistance}`,
+          'simulation-distance': `${config.simulationDistance}`,
+        },
+      },
       players: { allow: config.players, ops: config.ops },
       scheduleFile: path.join(configDir, 'schedule.yaml'),
       alerts: config.alerts,

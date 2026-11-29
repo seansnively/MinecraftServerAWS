@@ -32,7 +32,7 @@ Built with **TypeScript CDK** (CloudFormation) and **Java 25**, on ECS with a Gr
 Everything that turns the server on or off changes one number: the ECS service's desired count, 0 or 1. That includes the schedule, `mc start/stop`, the console runbooks and Claude.
 
 When it becomes 1:
-1. ECS launches an `m8g.large` instance. Its boot script attaches the Elastic IP.
+1. ECS launches an instance of the configured size (`m8g.xlarge` for `large`). Its boot script attaches the Elastic IP.
 2. An init container restores the active world from S3.
 3. Minecraft starts, followed by a Java sidecar that backs up every 15 minutes over RCON (localhost only).
 

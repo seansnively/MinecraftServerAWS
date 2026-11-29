@@ -2,10 +2,12 @@
 # (Schedule, players and version can also be changed later without a deploy; see the operator guide.)
 
 serverName: friends          # lowercase letters, digits, hyphens
-size: medium                 # small | medium | large
+size: large                  # small | medium | large
 motd: "Friday night crew"    # message shown in the server list
 difficulty: normal           # peaceful | easy | normal | hard
 maxPlayers: 10
+viewDistance: 32             # chunks players can see, 3-32 (Minecraft's default is 10)
+simulationDistance: 10       # chunks where crops grow and mobs move, 5-32 (costs the most CPU)
 
 players:                     # Minecraft Java usernames allowed to join (filled in at first deploy)
   []

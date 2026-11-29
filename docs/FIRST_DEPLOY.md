@@ -31,6 +31,8 @@ serverName: friends            # becomes part of every name: stack Minecraft-fri
 size: medium                   # small | medium | large
 motd: "Friday night crew"
 difficulty: normal
+viewDistance: 10               # how far players can see, 3-32 (32 needs size: large)
+simulationDistance: 10         # where crops grow and mobs move, 5-32
 players: [Alice, Bob, Carol]   # Minecraft Java usernames who may join
 ops: [Alice]                   # admins (must also be in players)
 alerts:

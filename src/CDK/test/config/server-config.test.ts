@@ -11,6 +11,8 @@ describe('server.yaml parsing', () => {
       size: 'medium',
       difficulty: 'normal',
       maxPlayers: 10,
+      viewDistance: 10,
+      simulationDistance: 10,
       players: [],
       ops: [],
       alerts: { monthlyBudgetUsd: 15 },
@@ -57,6 +59,9 @@ alerts: { email: owner@example.com, monthlyBudgetUsd: 20 }
     ['op not in players', 'serverName: friends\nplayers: [Alice]\nops: [Bob]', /op 'Bob'/],
     ['bad email', 'serverName: friends\nalerts: { email: nope }', /alerts\.email/],
     ['unknown key (typo)', 'serverName: friends\nplayer: [Alice]', /Unrecognized key/i],
+    ['view distance above 32', 'serverName: friends\nviewDistance: 33', /viewDistance/],
+    ['view distance below 3', 'serverName: friends\nviewDistance: 2', /viewDistance/],
+    ['simulation distance below 5', 'serverName: friends\nsimulationDistance: 4', /simulationDistance/],
     ['empty file', '', /serverName/],
   ])('rejects %s', (_name, yaml, message) => {
     expect(() => parseServerConfig(yaml)).toThrow(message);
