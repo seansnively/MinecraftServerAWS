@@ -131,3 +131,5 @@ Safe to use for real: A to E all PASS and S1 to S5 resolved. Done: every row has
 | 2026-11-29 | T-25 | PASS | PlayersOnline 1, ServerUp 1, TickTimeMs avg 3.0 / max 6.6 on m8g.large, LastBackupAgeSeconds present. |
 | 2026-11-29 | T-40 | partial | `mc stop` with the owner online returned "Final backup saved" (shutdown/, 12.4 MB) and exit 0. Stop came 14 min after start, so no auto/ save yet (T-42 still open). Timings and instance-gone not recorded. |
 | 2026-11-29 | change | - | `viewDistance`/`simulationDistance` added to server.yaml (owner wants 32); size medium -> large. Needs a deploy. |
+| 2026-11-29 | T-40 | timing | Instance terminated by ECS managed scale-in at 00:22 UTC, 27 min after the 23:55 shutdown save (longer than the ~15 min expected; about 4 cents extra per session). EIP kept, unassociated. |
+| 2026-11-29 | deploy | PASS | Redeploy in 69 s with the server stopped: task def rev 2 (VIEW_DISTANCE 32, SIMULATION_DISTANCE 10, MEMORY 10G, 14336 MiB), launch template v2 m8g.xlarge. Settings, world, players and IP list untouched. |
