@@ -23,6 +23,7 @@ Built with **TypeScript CDK** (CloudFormation) and **Java 25**, on ECS with a Gr
 | Deploy it the first time | [docs/FIRST_DEPLOY.md](docs/FIRST_DEPLOY.md) |
 | Run the server day to day (no technical background needed) | [docs/OPERATOR_GUIDE.md](docs/OPERATOR_GUIDE.md) |
 | Get a quick answer (FAQ, non-technical) | [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md) |
+| Run the server from Windows (copy-paste, non-technical) | [PowerShell](docs/WINDOWS_POWERSHELL.md) · [Command Prompt](docs/WINDOWS_CMD.md) |
 | Change or extend the code | [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) |
 | Have Claude run it for you | [claude/capabilities/README.md](claude/capabilities/README.md) |
 | See why it's built this way | [claude/notes/research.md](claude/notes/research.md), [claude/notes/decisions.md](claude/notes/decisions.md), [claude/notes/design.md](claude/notes/design.md) |

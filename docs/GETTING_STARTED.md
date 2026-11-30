@@ -3,7 +3,7 @@
 Follow this from top to bottom the first time. Already running? Use the [quick reference](QUICK_REFERENCE.md).
 
 Commands are for a Mac, run in Terminal from the project folder. Replace words in CAPITALS.
-(On Windows, run `mc ...` from the `scripts` folder instead of `scripts/mc ...`. The Windows script has not been tested yet.)
+(On Windows, follow [WINDOWS_POWERSHELL.md](WINDOWS_POWERSHELL.md) or [WINDOWS_CMD.md](WINDOWS_CMD.md) instead. The Windows script has not been tested on a real Windows PC yet.)
 
 > This has not been run on AWS yet. Until a backup has been restored successfully, don't build anything you'd hate to lose.
 
