@@ -16,6 +16,7 @@ export interface FakeState {
   tags?: Record<string, string>;
   calls?: Array<{ service: string; op: string; rest: string[]; opts: Record<string, string | boolean> }>;
   noStack?: boolean;
+  stacks?: string[];
   stoppingPolls?: number;
   stopping?: number;
   shutdownSavePending?: boolean;

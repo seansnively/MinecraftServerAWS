@@ -91,6 +91,11 @@ export class Control extends Construct {
           resources: [arn('cloudformation', 'stack', `${props.stackName}/*`)],
         }),
         new iam.PolicyStatement({
+          sid: 'FindServers',
+          actions: ['cloudformation:ListStacks'],
+          resources: ['*'], // ListStacks has no resource-level permissions; it returns stack names and status only
+        }),
+        new iam.PolicyStatement({
           sid: 'Settings',
           actions: ['ssm:GetParameter', 'ssm:GetParameters', 'ssm:PutParameter'],
           resources: [arn('ssm', 'parameter', `${paramPrefix(server).slice(1)}/*`)],

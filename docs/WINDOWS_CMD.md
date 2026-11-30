@@ -62,10 +62,20 @@ If a GitHub sign-in window pops up, sign in with your GitHub account.
 
 ```
 cd %USERPROFILE%\MinecraftServerAWS\scripts
-mc setup friends
+mc setup
 ```
 
-`friends` is the name of the **server** (it was picked when the server was built). It is not a world: worlds are the saves that run on the server, like `build-26.3`, and you manage them with the `world` commands below.
+This finds the server on its own. You should see **Found one server: SERVERNAME** and then **OK: mc now controls 'SERVERNAME'**.
+
+- **SERVERNAME** is the name of the server, picked by the owner when it was built. It is not a world: worlds are the saves that run on the server (like `build-26.3`), and you manage them with the `world` commands below.
+- **If it lists more than one server**, ask the owner which one is yours, then run `mc setup SERVERNAME` with that name.
+- **To see the server names any time:** `mc servers`
+
+Check it worked:
+
+```
+mc status
+```
 
 You should see the server's status (STOPPED or RUNNING) and its address. **Setup is done.**
 
@@ -96,6 +106,8 @@ Then use any command below.
 |---|---|---|
 | Is it on? What's the address? | `mc status` | any time |
 | Just the address for Minecraft | `mc address` | any time |
+| Which servers are there? | `mc servers` | any time |
+| Switch to another server | `mc setup SERVERNAME` | any time |
 | Turn it on | `mc start` | stopped |
 | Turn it off | `mc stop` | running |
 
@@ -244,6 +256,7 @@ mc start
 
 | You see | It means | Do this |
 |---|---|---|
+| `no server selected` | The tools don't know which server to use | `mc setup` |
 | `is not recognized` | You're not in the tools folder, or the tools aren't installed | `cd %USERPROFILE%\MinecraftServerAWS\scripts`, then try again. Still broken: redo Part 1, step 2 |
 | `expired` or `Unable to locate credentials` | Your AWS sign-in ran out | `aws login` |
 | `the server is running. Stop it first` | That command needs the server off | `mc stop`, then try again |

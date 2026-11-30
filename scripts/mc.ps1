@@ -49,7 +49,7 @@ function Load-Server {
     $line = Get-Content $Script:ConfigFile | Where-Object { $_ -like 'server=*' } | Select-Object -First 1
     if ($line) { $Script:Server = $line.Substring(7) }
   }
-  if (-not $Script:Server) { Fail 'no server selected. Run:  mc setup <server-name>   (the serverName from server.yaml)' }
+  if (-not $Script:Server) { Fail 'no server selected. Run:  mc setup   (or see the names with: mc servers)' }
 }
 
 function Out-Value([string] $key) {
@@ -208,7 +208,8 @@ function Cmd-Help {
   @'
 mc: control your Minecraft server
 
-  mc setup <server-name>         remember which server these commands control
+  mc servers                     list the Minecraft servers in this AWS account
+  mc setup [server-name]         remember which server these commands control (finds it if there is only one)
   mc status                      is it running? address, world, version, next sessions
   mc address                     the address players type into Minecraft
   mc start [--update]            start now (--update: check for a new Minecraft version first)
@@ -250,10 +251,54 @@ Options: --server <name> (or set MC_SERVER) to pick a server.
 '@
 }
 
-function Cmd-Setup([string] $name) {
-  if (-not $name) { Fail 'usage: mc setup <server-name>' }
-  $Script:Server = $name
+# Server names in this AWS account: stacks called Minecraft-<name>.
+function Get-ServerNames {
+  $text = Invoke-Aws @('cloudformation', 'list-stacks', '--stack-status-filter', 'CREATE_COMPLETE', 'UPDATE_COMPLETE',
+    'UPDATE_ROLLBACK_COMPLETE', 'UPDATE_IN_PROGRESS', 'UPDATE_COMPLETE_CLEANUP_IN_PROGRESS',
+    '--query', "StackSummaries[?starts_with(StackName, 'Minecraft-')].StackName")
+  return @($text -split "[`t`n]" | Where-Object { $_ -match '^Minecraft-[a-z0-9-]+$' } | ForEach-Object { $_.Substring(10) } | Sort-Object -Unique)
+}
+function Assert-SignedIn {
   if ($null -eq (Invoke-Aws -AllowFailure @('sts', 'get-caller-identity', '--query', 'Account'))) { Fail 'you are not signed in to AWS. Run:  aws login' }
+}
+function No-ServersMessage { "no Minecraft servers found in this AWS account ($($Script:Region)). Are you signed in to the right account? Run:  aws login" }
+
+function Cmd-Servers {
+  Assert-SignedIn
+  $names = Get-ServerNames
+  if ($names.Count -eq 0) { Fail (No-ServersMessage) }
+  $current = ''
+  if (Test-Path $Script:ConfigFile) {
+    $line = Get-Content $Script:ConfigFile | Where-Object { $_ -like 'server=*' } | Select-Object -First 1
+    if ($line) { $current = $line.Substring(7) }
+  }
+  Say 'Minecraft servers in this AWS account:'
+  foreach ($n in $names) { if ($n -eq $current) { Say "  $n   <- selected" } else { Say "  $n" } }
+  Say 'Pick one with:  mc setup <name>'
+}
+
+function Cmd-Setup([string] $name) {
+  Assert-SignedIn
+  if (-not $name) {
+    $names = Get-ServerNames
+    if ($names.Count -eq 0) { Fail (No-ServersMessage) }
+    if ($names.Count -gt 1) {
+      Say 'This AWS account has more than one Minecraft server:'
+      foreach ($n in $names) { Say "  $n" }
+      Fail 'pick one with:  mc setup <name>'
+    }
+    $name = $names[0]
+    Say "Found one server: $name"
+  }
+  $Script:Server = $name
+  $text = Invoke-Aws -AllowFailure @('cloudformation', 'describe-stacks', '--stack-name', "Minecraft-$name",
+    '--query', 'Stacks[0].Outputs[].[OutputKey,OutputValue]')
+  if ($null -eq $text) {
+    $names = @()
+    try { $names = Get-ServerNames } catch [McError] { }
+    if ($names.Count -gt 0) { Fail "there is no server called '$name'. Servers in this account: $($names -join ' ')" }
+    Fail "there is no server called '$name', and no Minecraft servers were found in this AWS account. Are you signed in to the right account? Run:  aws login"
+  }
   Out-Value ServerAddress | Out-Null
   Set-Content -Path $Script:ConfigFile -Value "server=$name"
   Say "OK: mc now controls '$name'. Try:  mc status"
@@ -719,6 +764,7 @@ try {
   switch ($cmd) {
     { $_ -in 'help', '-h', '--help' } { Cmd-Help }
     'setup' { Cmd-Setup $(if ($cmdArgs.Count -gt 0) { $cmdArgs[0] } else { '' }) }
+    { $_ -in 'servers', 'server' } { Cmd-Servers }
     'status' { Cmd-Status }
     'address' { Load-Server; Say (Out-Value ServerAddress) }
     'start' { Cmd-Start $cmdArgs }

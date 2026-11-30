@@ -34,7 +34,7 @@ awst() { "$AWS_CLI" --region "$REGION" --output text "$@"; }
 load_server() {
   if [[ -z "$SERVER" ]]; then SERVER="${MC_SERVER:-}"; fi
   if [[ -z "$SERVER" && -f "$CONFIG_FILE" ]]; then SERVER="$(sed -n 's/^server=//p' "$CONFIG_FILE" | head -1)"; fi
-  [[ -n "$SERVER" ]] || die "no server selected. Run:  mc setup <server-name>   (the serverName from server.yaml)"
+  [[ -n "$SERVER" ]] || die "no server selected. Run:  mc setup   (or see the names with: mc servers)"
   out ClusterName >/dev/null # fetch the stack outputs once, in this shell, so $(...) subshells reuse them
 }
 
@@ -203,7 +203,8 @@ cmd_help() {
   cat <<'EOF'
 mc: control your Minecraft server
 
-  mc setup <server-name>         remember which server these commands control
+  mc servers                     list the Minecraft servers in this AWS account
+  mc setup [server-name]         remember which server these commands control (finds it if there is only one)
   mc status                      is it running? address, world, version, next sessions
   mc address                     the address players type into Minecraft
   mc start [--update]            start now (--update: check for a new Minecraft version first)
@@ -245,11 +246,51 @@ Options: --server <name> (or set MC_SERVER) to pick a server.
 EOF
 }
 
-cmd_setup() {
-  local name="${1:-}"
-  [[ -n "$name" ]] || die "usage: mc setup <server-name>"
-  SERVER="$name"
+# Server names in this AWS account: stacks called Minecraft-<name>, one per line.
+server_names() {
+  awst cloudformation list-stacks \
+    --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE UPDATE_ROLLBACK_COMPLETE UPDATE_IN_PROGRESS UPDATE_COMPLETE_CLEANUP_IN_PROGRESS \
+    --query "StackSummaries[?starts_with(StackName, 'Minecraft-')].StackName" |
+    tr '\t' '\n' | sed -n 's/^Minecraft-\([a-z0-9-]*\)$/\1/p' | sort -u
+}
+require_signed_in() {
   awst sts get-caller-identity --query Account >/dev/null 2>&1 || die "you are not signed in to AWS. Run:  aws login"
+}
+
+cmd_servers() {
+  require_signed_in
+  local names current=""
+  names="$(server_names)"
+  [[ -n "$names" ]] || die "no Minecraft servers found in this AWS account ($REGION). Are you signed in to the right account? Run:  aws login"
+  if [[ -f "$CONFIG_FILE" ]]; then current="$(sed -n 's/^server=//p' "$CONFIG_FILE" | head -1)"; fi
+  say "Minecraft servers in this AWS account:"
+  while read -r n; do
+    if [[ "$n" == "$current" ]]; then say "  $n   <- selected"; else say "  $n"; fi
+  done <<<"$names"
+  say "Pick one with:  mc setup <name>"
+}
+
+cmd_setup() {
+  local name="${1:-}" names
+  require_signed_in
+  if [[ -z "$name" ]]; then
+    names="$(server_names)"
+    [[ -n "$names" ]] || die "no Minecraft servers found in this AWS account ($REGION). Are you signed in to the right account? Run:  aws login"
+    if [[ "$(wc -l <<<"$names" | tr -d ' ')" -gt 1 ]]; then
+      say "This AWS account has more than one Minecraft server:"
+      sed 's/^/  /' <<<"$names"
+      die "pick one with:  mc setup <name>"
+    fi
+    name="$names"
+    say "Found one server: $name"
+  fi
+  SERVER="$name"
+  if ! OUTPUTS="$(awst cloudformation describe-stacks --stack-name "Minecraft-$SERVER" \
+      --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' 2>/dev/null)"; then
+    names="$(server_names 2>/dev/null || true)"
+    if [[ -n "$names" ]]; then die "there is no server called '$name'. Servers in this account: $(paste -sd ' ' - <<<"$names")"; fi
+    die "there is no server called '$name', and no Minecraft servers were found in this AWS account. Are you signed in to the right account? Run:  aws login"
+  fi
   out ServerAddress >/dev/null
   printf 'server=%s\n' "$name" > "$CONFIG_FILE"
   say "OK: mc now controls '$name'. Try:  mc status"
@@ -715,6 +756,7 @@ main() {
   case "$cmd" in
     help|-h|--help) cmd_help ;;
     setup) cmd_setup "$@" ;;
+    servers|server) cmd_servers ;;
     status) cmd_status ;;
     address) cmd_address ;;
     start) cmd_start "$@" ;;

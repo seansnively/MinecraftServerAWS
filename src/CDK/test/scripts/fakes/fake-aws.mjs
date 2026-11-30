@@ -45,7 +45,14 @@ const fail = (msg, c = 254) => { process.stderr.write(msg + '\n'); code = c; };
 
 switch (`${service} ${op}`) {
   case 'sts get-caller-identity': out.push('111111111111'); break;
+  case 'cloudformation list-stacks': {
+    // text output of a JMESPath list: one line, tab-separated
+    const stacks = state.stacks ?? (state.noStack ? [] : ['Minecraft-friends']);
+    if (stacks.length) out.push(stacks.join('\t'));
+    break;
+  }
   case 'cloudformation describe-stacks':
+    if (state.stacks && !state.stacks.includes(opts['stack-name'])) { fail('Stack does not exist'); break; }
     if (state.noStack) fail('Stack does not exist');
     else out.push(...Object.entries(state.outputs ?? {}).map(([k, v]) => `${k}\t${v}`));
     break;

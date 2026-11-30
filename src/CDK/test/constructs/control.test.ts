@@ -21,6 +21,7 @@ function runbook(template: Template, name: string): Record<string, any> {
 /** IAM actions behind each AWS CLI call the `mc` scripts make. */
 const CLI_TO_IAM: Record<string, string[]> = {
   'cloudformation describe-stacks': ['cloudformation:DescribeStacks'],
+  'cloudformation list-stacks': ['cloudformation:ListStacks'],
   'ssm get-parameter': ['ssm:GetParameter'],
   'ssm put-parameter': ['ssm:PutParameter'],
   'ecs describe-services': ['ecs:DescribeServices'],
@@ -104,7 +105,7 @@ describe('Control', () => {
       expect(text).toContain('/worlds/friends/*');
       expect(text).toContain(':service/minecraft-friends/minecraft-friends');
       const wildcard = statements.filter((s) => s.Resource === '*').map((s) => s.Sid);
-      expect(wildcard.sort()).toEqual(['DescribeLogGroups', 'IpAllowListVersion', 'RunbookStatusAndDashboards', 'TaskStatus']);
+      expect(wildcard.sort()).toEqual(['DescribeLogGroups', 'FindServers', 'IpAllowListVersion', 'RunbookStatusAndDashboards', 'TaskStatus']);
     });
 
     test('cannot deploy or change infrastructure', () => {

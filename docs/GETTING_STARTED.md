@@ -45,7 +45,7 @@ cd ../..
 
 **6. Connect the commands to your server.**
 ```
-scripts/mc setup friends
+scripts/mc setup              # finds your server (if it lists several: scripts/mc setup <name>)
 scripts/mc status
 ```
 You should see `Server: STOPPED`.

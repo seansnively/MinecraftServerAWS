@@ -27,7 +27,7 @@ Deploying needs administrator rights in the account. Everything goes into **us-e
 Edit **`src/CDK/config/server.yaml`**:
 
 ```yaml
-serverName: friends            # becomes part of every name: stack Minecraft-friends, mc setup friends
+serverName: friends            # becomes part of every name: stack Minecraft-friends, mc servers lists it
 size: medium                   # small | medium | large
 motd: "Friday night crew"
 difficulty: normal
@@ -69,7 +69,7 @@ When it finishes it prints the outputs. Note **`ServerAddress`**, which is what 
 
 ```bash
 cd ../..                      # repository root
-scripts/mc setup friends      # use your serverName
+scripts/mc setup              # finds the server (or: scripts/mc setup <serverName>)
 scripts/mc status
 scripts/mc ips add 1.2.3.4 YOURNAME   # IP filtering is on: allow your own address (search: what is my IP)
 scripts/mc start              # first start: 3-6 minutes (generates the world)

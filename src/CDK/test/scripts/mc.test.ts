@@ -1,3 +1,6 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { hasPwsh, runScript, worldJson } from './harness';
 
 const P = (n: string) => `/minecraft/friends/${n}`;
@@ -31,6 +34,43 @@ describe.each(shells)('operator script (%s)', (shell) => {
       const r = run(['setup', 'friends'], {}, { env: { MC_SERVER: '' } });
       expect(r.code).toBe(0);
       expect(r.stdout).toContain("controls 'friends'");
+    });
+
+    test('setup with no name picks the only server in the account', () => {
+      const r = run(['setup'], {}, { env: { MC_SERVER: '' } });
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain('Found one server: friends');
+      expect(r.stdout).toContain("controls 'friends'");
+    });
+
+    test('setup with no name and several servers lists them and asks to pick', () => {
+      const r = run(['setup'], { stacks: ['Minecraft-friends', 'Minecraft-school', 'MinecraftOther', 'Other-stack'] }, { env: { MC_SERVER: '' } });
+      expect(r.code).not.toBe(0);
+      expect(r.stdout).toMatch(/friends[\s\S]*school/);
+      expect(r.stdout).not.toContain('Other');
+      expect(r.stderr).toContain('mc setup <name>');
+    });
+
+    test('setup with a wrong name shows the real ones', () => {
+      const r = run(['setup', 'nope'], { stacks: ['Minecraft-friends'] }, { env: { MC_SERVER: '' } });
+      expect(r.code).not.toBe(0);
+      expect(r.stderr).toContain("no server called 'nope'");
+      expect(r.stderr).toContain('friends');
+    });
+
+    test('servers lists every Minecraft server and marks the selected one', () => {
+      const config = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mc-cfg-')), 'config');
+      fs.writeFileSync(config, 'server=friends\n');
+      const r = run(['servers'], { stacks: ['Minecraft-friends', 'Minecraft-school'] }, { env: { MC_CONFIG: config } });
+      expect(r.code).toBe(0);
+      expect(r.stdout).toMatch(/friends +<- selected/);
+      expect(r.stdout).toMatch(/^ {2}school$/m);
+    });
+
+    test('servers explains when the account has none', () => {
+      const r = run(['servers'], { stacks: [] });
+      expect(r.code).not.toBe(0);
+      expect(r.stderr).toContain('no Minecraft servers found');
     });
 
     test('a missing stack gives a helpful error', () => {

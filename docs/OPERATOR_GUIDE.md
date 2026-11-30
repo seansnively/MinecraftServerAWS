@@ -27,10 +27,11 @@ New here? Follow [getting started](GETTING_STARTED.md). Just need a quick answer
 3. **Get the scripts.** You need the `scripts` folder of this project:
    - Mac/Linux: `scripts/mc`
    - Windows: `scripts\mc.ps1` and `scripts\mc.cmd`
-4. **Tell the scripts which server is yours** (the owner will give you the name):
+4. **Tell the scripts which server is yours.** This finds it on its own when the AWS account has only one:
    ```
-   mc setup friends
+   mc setup
    ```
+   If it lists several, use the name the owner gives you: `mc setup <name>`. `mc servers` lists them any time.
 
 In the examples below, Mac users type `scripts/mc …` from the project folder, or just `mc …` if it's on your PATH. Windows users type `mc …` from the `scripts` folder in Command Prompt or PowerShell.
 

@@ -10,7 +10,7 @@ The server is controlled only through the project's `mc` script, which wraps the
 ## Find the command
 - Mac/Linux: `scripts/mc` from the repository root (or `mc` if it's on PATH).
 - Windows: `scripts\mc.cmd` (or `powershell -File scripts\mc.ps1`).
-- If a command says "no server selected", run `mc setup <server-name>`. The name is `serverName` in `src/CDK/config/server.yaml`; ask the user if you can't find it.
+- If a command says "no server selected", run `mc setup` (it picks the server when the account has only one). If it lists several, `mc servers` shows the names; ask the user which one (it is `serverName` in `src/CDK/config/server.yaml`).
 - If it says "not signed in to AWS", tell the user to run `aws login` (it opens a browser). You can't do this for them.
 
 ## Commands

@@ -60,10 +60,10 @@ If a GitHub sign-in window pops up, sign in with your GitHub account.
 
 ```
 cd ~\MinecraftServerAWS\scripts
-.\mc.ps1 setup friends
+.\mc.ps1 setup
 ```
 
-If you see **"running scripts is disabled on this system"**, paste this once, then run the two lines above again:
+If you see **"running scripts is disabled on this system"**, paste this once, then run `.\mc.ps1 setup` again:
 
 ```
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned -Force
@@ -71,7 +71,17 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned -Force
 
 (This lets PowerShell run scripts you downloaded yourself. It only affects your Windows account.)
 
-`friends` is the name of the **server** (it was picked when the server was built). It is not a world: worlds are the saves that run on the server, like `build-26.3`, and you manage them with the `world` commands below.
+This finds the server on its own. You should see **Found one server: SERVERNAME** and then **OK: mc now controls 'SERVERNAME'**.
+
+- **SERVERNAME** is the name of the server, picked by the owner when it was built. It is not a world: worlds are the saves that run on the server (like `build-26.3`), and you manage them with the `world` commands below.
+- **If it lists more than one server**, ask the owner which one is yours, then run `.\mc.ps1 setup SERVERNAME` with that name.
+- **To see the server names any time:** `.\mc.ps1 servers`
+
+Check it worked:
+
+```
+.\mc.ps1 status
+```
 
 You should see the server's status (STOPPED or RUNNING) and its address. **Setup is done.**
 
@@ -102,6 +112,8 @@ Then use any command below.
 |---|---|---|
 | Is it on? What's the address? | `.\mc.ps1 status` | any time |
 | Just the address for Minecraft | `.\mc.ps1 address` | any time |
+| Which servers are there? | `.\mc.ps1 servers` | any time |
+| Switch to another server | `.\mc.ps1 setup SERVERNAME` | any time |
 | Turn it on | `.\mc.ps1 start` | stopped |
 | Turn it off | `.\mc.ps1 stop` | running |
 
@@ -250,6 +262,7 @@ The server backs itself up every 15 minutes while people are playing (the last 4
 
 | You see | It means | Do this |
 |---|---|---|
+| `no server selected` | The tools don't know which server to use | `.\mc.ps1 setup` |
 | `is not recognized` | You're not in the tools folder, or the tools aren't installed | `cd ~\MinecraftServerAWS\scripts`, then try again. Still broken: redo Part 1, step 2 |
 | `expired` or `Unable to locate credentials` | Your AWS sign-in ran out | `aws login` |
 | `the server is running. Stop it first` | That command needs the server off | `.\mc.ps1 stop`, then try again |
