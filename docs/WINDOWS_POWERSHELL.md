@@ -71,6 +71,8 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned -Force
 
 (This lets PowerShell run scripts you downloaded yourself. It only affects your Windows account.)
 
+`friends` is the name of the **server** (it was picked when the server was built). It is not a world: worlds are the saves that run on the server, like `build-26.3`, and you manage them with the `world` commands below.
+
 You should see the server's status (STOPPED or RUNNING) and its address. **Setup is done.**
 
 ---
