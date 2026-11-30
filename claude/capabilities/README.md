@@ -1,5 +1,9 @@
 # Claude capabilities for the Minecraft server
 
+<!-- guides-nav -->
+> **Guides:** [Home](../../README.md) · [Get the files](../../docs/GET_THE_FILES.md) · [Getting started (Mac)](../../docs/GETTING_STARTED.md) · [Windows: Command Prompt](../../docs/WINDOWS_CMD.md) · [Windows: PowerShell](../../docs/WINDOWS_POWERSHELL.md) · [Quick answers](../../docs/QUICK_REFERENCE.md) · [Operator guide](../../docs/OPERATOR_GUIDE.md) · [First deploy](../../docs/FIRST_DEPLOY.md) · [Developer guide](../../docs/DEVELOPER_GUIDE.md) · **Claude skills**
+<!-- /guides-nav -->
+
 Claude Code skills that let Claude operate the server for you in plain language ("start the server", "add Steve", "we play Fridays 7–11pm now", "make a new world for 26.4"). They drive the same `mc` commands a person would use, so everything Claude can do is visible and repeatable.
 
 | Skill | Handles |

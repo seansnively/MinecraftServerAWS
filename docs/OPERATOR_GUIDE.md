@@ -1,5 +1,9 @@
 # Running the Minecraft server
 
+<!-- guides-nav -->
+> **Guides:** [Home](../README.md) · [Get the files](GET_THE_FILES.md) · [Getting started (Mac)](GETTING_STARTED.md) · [Windows: Command Prompt](WINDOWS_CMD.md) · [Windows: PowerShell](WINDOWS_POWERSHELL.md) · [Quick answers](QUICK_REFERENCE.md) · **Operator guide** · [First deploy](FIRST_DEPLOY.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Claude skills](../claude/capabilities/README.md)
+<!-- /guides-nav -->
+
 This guide is for whoever runs the server day to day. You don't need to know AWS. You'll type a few short commands; each one is shown exactly.
 
 > **Tip:** if you use Claude Code, it can do all of this for you. Just ask, e.g. "start the Minecraft server" or "add Steve to the whitelist". See [the Claude capabilities](../claude/capabilities/README.md).
@@ -32,6 +36,8 @@ New here? Follow [getting started](GETTING_STARTED.md). Just need a quick answer
    mc setup
    ```
    If it lists several, use the name the owner gives you: `mc setup <name>`. `mc servers` lists them any time.
+
+You need the project folder on your computer first: see [Getting the files](GET_THE_FILES.md).
 
 In the examples below, Mac users type `scripts/mc …` from the project folder, or just `mc …` if it's on your PATH. Windows users type `mc …` from the `scripts` folder in Command Prompt or PowerShell.
 

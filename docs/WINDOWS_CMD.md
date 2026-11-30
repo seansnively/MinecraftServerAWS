@@ -1,5 +1,9 @@
 # Running the Minecraft server from Windows (Command Prompt)
 
+<!-- guides-nav -->
+> **Guides:** [Home](../README.md) · [Get the files](GET_THE_FILES.md) · [Getting started (Mac)](GETTING_STARTED.md) · **Windows: Command Prompt** · [Windows: PowerShell](WINDOWS_POWERSHELL.md) · [Quick answers](QUICK_REFERENCE.md) · [Operator guide](OPERATOR_GUIDE.md) · [First deploy](FIRST_DEPLOY.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Claude skills](../claude/capabilities/README.md)
+<!-- /guides-nav -->
+
 This guide is for the server admin on a Windows PC. You don't need to know any programming: copy each grey box, paste it into Command Prompt, and press **Enter**.
 
 Prefer PowerShell? Use [WINDOWS_POWERSHELL.md](WINDOWS_POWERSHELL.md) instead. Both do the same thing.
@@ -16,25 +20,25 @@ Click **Start**, type **cmd**, and click **Command Prompt**. A black window open
 
 > To paste in Command Prompt, **right-click** inside the window (or press **Ctrl+V**).
 
-### 2. Install the tools
+### 2. Install the AWS tool
 
 Paste this. Windows may ask "Do you want to allow this app to make changes?": click **Yes**.
 
 ```
-winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
 winget install --id Amazon.AWSCLI -e --accept-source-agreements --accept-package-agreements
 ```
 
-When both say **Successfully installed**, **close Command Prompt and open it again** (the new tools only show up in a new window).
+> **If that says `winget` is not recognized:** download the installer from **https://awscli.amazonaws.com/AWSCLIV2.msi**, open it, and click **Next** on every screen, then **Install** and **Finish**.
 
-Check they work:
+When it's installed, **close Command Prompt and open it again** (the new tool only shows up in a new window).
+
+Check it works:
 
 ```
-git --version
 aws --version
 ```
 
-You should see two version lines. If you see "not recognized", close the window, open a new one, and try again.
+You should see a line starting with `aws-cli/2`. If you see "not recognized", close the window, open a new one, and try again.
 
 ### 3. Sign in to AWS
 
@@ -49,14 +53,16 @@ A browser window opens. Sign in with the **AWS username and password the server 
 
 > **When to do this again:** the sign-in lasts about 12 hours. If a command says your session or token **expired**, run `aws login` again.
 
-### 4. Download the server tools
+### 4. Get the server tools
+
+Follow **[Getting the files onto your computer](GET_THE_FILES.md)**. The easiest way is to download a ZIP, with no extra tools needed. When you're done, you'll have a folder called `MinecraftServerAWS` in your home folder (`C:\Users\YOURNAME\MinecraftServerAWS`).
+
+Already have Git? Just paste this:
 
 ```
 cd %USERPROFILE%
 git clone https://github.com/seansnively/MinecraftServerAWS.git
 ```
-
-If a GitHub sign-in window pops up, sign in with your GitHub account.
 
 ### 5. Pick the server
 
@@ -257,7 +263,8 @@ mc start
 | You see | It means | Do this |
 |---|---|---|
 | `no server selected` | The tools don't know which server to use | `mc setup` |
-| `is not recognized` | You're not in the tools folder, or the tools aren't installed | `cd %USERPROFILE%\MinecraftServerAWS\scripts`, then try again. Still broken: redo Part 1, step 2 |
+| `is not recognized` | You're not in the tools folder, or the tools aren't installed | `cd %USERPROFILE%\MinecraftServerAWS\scripts`, then try again. Still broken: redo Part 1, steps 2 and 4 |
+| `The system cannot find the path specified` / `Cannot find path` | The folder isn't where the guide expects | Check it's at `C:\Users\YOURNAME\MinecraftServerAWS` (see [Getting the files](GET_THE_FILES.md)) |
 | `expired` or `Unable to locate credentials` | Your AWS sign-in ran out | `aws login` |
 | `the server is running. Stop it first` | That command needs the server off | `mc stop`, then try again |
 | `IP filtering is on and no addresses are allowed` | Nobody can connect yet | Add an address (see above) |

@@ -1,5 +1,9 @@
 # Developer guide
 
+<!-- guides-nav -->
+> **Guides:** [Home](../README.md) · [Get the files](GET_THE_FILES.md) · [Getting started (Mac)](GETTING_STARTED.md) · [Windows: Command Prompt](WINDOWS_CMD.md) · [Windows: PowerShell](WINDOWS_POWERSHELL.md) · [Quick answers](QUICK_REFERENCE.md) · [Operator guide](OPERATOR_GUIDE.md) · [First deploy](FIRST_DEPLOY.md) · **Developer guide** · [Claude skills](../claude/capabilities/README.md)
+<!-- /guides-nav -->
+
 Background reading:
 - `claude/notes/design.md`: the architecture; the authoritative description.
 - `claude/notes/decisions.md`: why each choice was made.

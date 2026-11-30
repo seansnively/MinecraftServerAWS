@@ -1,5 +1,9 @@
 # Minecraft Server on AWS
 
+<!-- guides-nav -->
+> **Guides:** **Home** · [Get the files](docs/GET_THE_FILES.md) · [Getting started (Mac)](docs/GETTING_STARTED.md) · [Windows: Command Prompt](docs/WINDOWS_CMD.md) · [Windows: PowerShell](docs/WINDOWS_POWERSHELL.md) · [Quick answers](docs/QUICK_REFERENCE.md) · [Operator guide](docs/OPERATOR_GUIDE.md) · [First deploy](docs/FIRST_DEPLOY.md) · [Developer guide](docs/DEVELOPER_GUIDE.md) · [Claude skills](claude/capabilities/README.md)
+<!-- /guides-nav -->
+
 A vanilla **Minecraft Java Edition** server on AWS that runs only when you want it to and costs about **$6 a month** for a small group (6–8 players, a few hours a week).
 
 - **Fixed address:** one Elastic IP, so players save the server once and it never changes.
@@ -19,7 +23,8 @@ Built with **TypeScript CDK** (CloudFormation) and **Java 25**, on ECS with a Gr
 
 | If you want to… | Read |
 |---|---|
-| **Start here: step by step** | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) |
+| Get the files onto your computer (download or Git) | [docs/GET_THE_FILES.md](docs/GET_THE_FILES.md) |
+| **Start here: step by step (Mac)** | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) |
 | Deploy it the first time | [docs/FIRST_DEPLOY.md](docs/FIRST_DEPLOY.md) |
 | Run the server day to day (no technical background needed) | [docs/OPERATOR_GUIDE.md](docs/OPERATOR_GUIDE.md) |
 | Get a quick answer (FAQ, non-technical) | [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md) |

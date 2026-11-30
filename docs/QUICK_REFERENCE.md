@@ -1,7 +1,11 @@
 # Minecraft server: quick answers
 
+<!-- guides-nav -->
+> **Guides:** [Home](../README.md) · [Get the files](GET_THE_FILES.md) · [Getting started (Mac)](GETTING_STARTED.md) · [Windows: Command Prompt](WINDOWS_CMD.md) · [Windows: PowerShell](WINDOWS_POWERSHELL.md) · **Quick answers** · [Operator guide](OPERATOR_GUIDE.md) · [First deploy](FIRST_DEPLOY.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Claude skills](../claude/capabilities/README.md)
+<!-- /guides-nav -->
+
 Find your question, click it to open the answer. Type the commands exactly as shown, replacing the parts in CAPITALS.
-(On a Mac, run them from the project folder as `scripts/mc ...`. On Windows, run them from the `scripts` folder.)
+(On a Mac, run them from the project folder as `scripts/mc ...`. On Windows, run them from the `scripts` folder: see the [Command Prompt](WINDOWS_CMD.md) or [PowerShell](WINDOWS_POWERSHELL.md) guide. No project folder yet? See [Getting the files](GET_THE_FILES.md).)
 
 <details>
 <summary><b>Turning the server on and off</b></summary>

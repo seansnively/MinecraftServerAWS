@@ -1,5 +1,9 @@
 # First deploy
 
+<!-- guides-nav -->
+> **Guides:** [Home](../README.md) · [Get the files](GET_THE_FILES.md) · [Getting started (Mac)](GETTING_STARTED.md) · [Windows: Command Prompt](WINDOWS_CMD.md) · [Windows: PowerShell](WINDOWS_POWERSHELL.md) · [Quick answers](QUICK_REFERENCE.md) · [Operator guide](OPERATOR_GUIDE.md) · **First deploy** · [Developer guide](DEVELOPER_GUIDE.md) · [Claude skills](../claude/capabilities/README.md)
+<!-- /guides-nav -->
+
 Do this once, on the computer that has this repository (a Mac, for the owner). It takes about 30 minutes, most of it waiting.
 
 ## 1. Tools

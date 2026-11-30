@@ -1,11 +1,16 @@
 # Getting started, step by step
 
+<!-- guides-nav -->
+> **Guides:** [Home](../README.md) · [Get the files](GET_THE_FILES.md) · **Getting started (Mac)** · [Windows: Command Prompt](WINDOWS_CMD.md) · [Windows: PowerShell](WINDOWS_POWERSHELL.md) · [Quick answers](QUICK_REFERENCE.md) · [Operator guide](OPERATOR_GUIDE.md) · [First deploy](FIRST_DEPLOY.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Claude skills](../claude/capabilities/README.md)
+<!-- /guides-nav -->
+
 Follow this from top to bottom the first time. Already running? Use the [quick reference](QUICK_REFERENCE.md).
 
-Commands are for a Mac, run in Terminal from the project folder. Replace words in CAPITALS.
+Commands are for a Mac, run in Terminal from the project folder (`cd ~/MinecraftServerAWS`). Replace words in CAPITALS.
+Don't have the project folder yet? See [Getting the files](GET_THE_FILES.md).
 (On Windows, follow [WINDOWS_POWERSHELL.md](WINDOWS_POWERSHELL.md) or [WINDOWS_CMD.md](WINDOWS_CMD.md) instead. The Windows script has not been tested on a real Windows PC yet.)
 
-> This has not been run on AWS yet. Until a backup has been restored successfully, don't build anything you'd hate to lose.
+> Starting, joining and stopping (with its final backup) have been tested on AWS. Restoring a backup hasn't been tested yet, so run `mc world save` before anything you'd hate to lose.
 
 ## Part 1: Set it up (owner, once)
 
