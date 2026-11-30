@@ -27,3 +27,6 @@ build/
 
 # Claude Code local settings (personal)
 .claude/settings.local.json
+
+# CDK lookup cache (contains the AWS account ID); recreated on deploy
+cdk.context.json
